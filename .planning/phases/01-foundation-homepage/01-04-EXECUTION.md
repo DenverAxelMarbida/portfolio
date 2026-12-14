@@ -2686,3 +2686,429 @@ temp directory.
   still fails only on the 18 pre-existing files (never reformatted).
 - No Refinement C/D, T6 or T7 work; no unrelated refactors. **Not
   committed — awaiting owner visual approval.**
+
+---
+
+## CP7 Reveal Refinement C (2026-11-26)
+
+**Goal:** retarget the one-shot scroll reveal to the owner-approved
+Refinement C contract — blur **12px → 0** (owner-directed softening from
+the initially approved 20px, see below), opacity **0.15 → 1**, Y
+**24px → 0**, **650ms**, `cubic-bezier(.2,.75,.25,1)`, **140ms**
+stagger — while preserving everything already approved: the hero/
+Projects entrance sequence, CP7 A/B and Gray Shine, reduced-motion
+support, Pause/Resume, keyboard behavior, no-JS fallback, native
+scrolling, and layout stability. Strictly scoped to C (short approved
+design: retarget the existing contract — no WAAPI/JS rewrite, no second
+keyframe name).
+
+### Changes (3 source files + 3 test files; 6 modified, retarget only)
+
+| File | Change |
+|---|---|
+| `src/styles/global.css` | `section-reveal-rise` keyframes retargeted: `from { opacity: .15; translateY(24px); blur(12px) }` (20px at first approval, owner-directed softening to 12px), `to` adds explicit `filter: none` (under `fill:both` the settled wave must drop the blur entirely, not keep an animated-filter stacking context); animation shorthand now `650ms`; comment block updated to the C contract |
+| `src/components/motion/revealPolicy.ts` | `REVEAL_DISPLACEMENT_PX` **18 → 24**, `REVEAL_DURATION_MS` **520 → 650** (contract-only constants, kept in sync with the CSS manually); header/constant docs updated to C |
+| `src/components/motion/Reveal.tsx` | wave doc comment updated: 650ms, 24px, opacity 0.15 → 1.00 with 12px → 0 blur |
+| `tests/motion/revealPolicy.test.ts` | retargeted to the C contract: 24/650, hero cross-assert flipped to `not.toBe` (displacement now decoupled from the hero's 18px) |
+| `tests/e2e/motion.spec.ts` | reveal recorder gained `fromFilter`; reveal tuples → `[650, …, 0.15, 'translateY(24px)', 'blur(12px)', …]`; 6 duration pins → 650; comments retargeted |
+| `tests/e2e/reveal-stagger.spec.ts` | `'0.65s'` pin, `startStateHolds` retune (delayed siblings now hold at opacity ≤ 0.2 — the C start state — instead of ≤ 0.01), mid-flight messages and header docs updated |
+
+No tests added or removed: **389 test blocks at HEAD = 389 working**
+(retarget only). Blur/opacity start values are not new constants — they
+are pinned by the e2e keyframe tuples (recorder `fromFilter`); unit pins
+the two existing constants. Known by-design consequence: a delayed
+sibling holds at its 0.15-opacity/12px-blur ghost during its slot delay
+(the `startStateHolds` retune).
+
+### TDD evidence (RED → GREEN)
+
+1. **RED unit** — `revealPolicy.test.ts` failed `expected 18 to be 24`.
+2. **RED e2e** — against the pre-C build, `reveal-stagger` parity test
+   failed `Expected "0.65s", Received "0.52s"`; the two retargeted
+   `motion.spec` tests failed on `520` vs `650` and the old
+   `translateY(18px)`/`opacity 0` tuples (3 tests failed exactly as
+   intended).
+3. **GREEN unit** — 21/21 after implementation.
+4. **GREEN focused e2e** — reveal-stagger **5/5**, motion tuple +
+   cascade **2/2** (7/7) against the post-C build.
+
+### Full gates (2026-11-26, post-C build)
+
+| Gate | Result |
+|---|---|
+| Vitest | **237/237 passed**, 20 files |
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0, `--max-warnings=0` |
+| `npm run build` + budgets | passed; initial JS **97.9/110.0 KB** gzip, CSS **6.5/8.0 KB**, largest deferred **241.2/250.0 KB**, total JS **367.1/400.0 KB** |
+| Full Chromium e2e (`npm run test:e2e`) | **220 passed, 0 failed**, 9.6 min, default two workers, no retries (count unchanged — retarget only) |
+| `npm run format:check` | exactly the **18 pre-existing** files; proved via `git show HEAD:$f \| prettier --check --stdin-filepath` that all 6 edited files already failed at HEAD → **zero new violations** |
+
+### Visual evidence (before/after)
+
+`C:/Users/hp/AppData/Local/Temp/opencode/cp7-reveal-c/{before,after}/` —
+`01-desktop-hero-rest` (control), `02-desktop-reveal-at-130ms`,
+`03-desktop-reveal-at-340ms`, `04-desktop-reveal-settled`,
+`05-mobile-reveal-at-300ms` (1280×720 test parity — heading below the
+fold at scroll 0; one `wheel(0,240)` co-batch; offsets measured from the
+projects-heading `animationstart` after the wheel).
+
+Numeric state dumps verify mid-flight rather than eyeballing it:
+
+- **Before @130ms:** heading p=0.35 / card0 p=0.08 / card1 held at
+  opacity **0**; **after @130:** heading p=0.28 / card0 p=0.07 / card1
+  held at opacity **0.15** (C start state live, no blur held before).
+- **After @340ms** frames visibly blurred/dim vs the crisp before
+  frames; settled states identical (all `played`, opacity 1) on both.
+- Hero control pair pixel-diff **0.31%** (starfield noise only); mobile
+  pair 2.57% overall / 2.35% in the reveal band — both differences are
+  the retargeted animation, not layout shift.
+- `scrollY` stable at 240 across every frame (apparent frame-to-frame
+  shift is parallax settling, deterministic, untouched by C).
+- Capture script `snap.cjs` lives only in the temp directory.
+
+### Owner-directed blur softening (2026-11-27): 20px → 12px
+
+Owner visual review of the 20px build: "really good, the blur is really
+there" — but decrease the effect a little. Chosen tuning: **blur only,
+20px → 12px**; opacity 0.15, Y 24px, 650ms, easing and 140ms stagger all
+unchanged; hero, A/B, Gray Shine and every preserved behavior untouched.
+
+**Changes (same 6 files, comment/value updates only):** keyframe
+`filter: blur(12px)` + `global.css` comment block; stale "20px" comment
+references in `revealPolicy.ts`, `Reveal.tsx`,
+`tests/motion/revealPolicy.test.ts`, `tests/e2e/reveal-stagger.spec.ts`;
+the 3 `motion.spec.ts` keyframe tuples → `'blur(12px)'`.
+
+**TDD:** RED first — the retargeted tuple test failed against the 20px
+build (`"blur(12px)"` expected vs `"blur(20px)"` received), then GREEN
+after implementation (unit 21/21 — the 24/650 constants untouched;
+focused e2e 7/7: motion tuple + cascade 2/2, reveal-stagger 5/5).
+
+**Gates (2026-11-27, 12px build):**
+
+| Gate | Result |
+|---|---|
+| Vitest | **237/237 passed**, 20 files |
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0, `--max-warnings=0` |
+| `npm run build` + budgets | passed; initial JS **97.9/110.0 KB** gzip, CSS **6.5/8.0 KB**, largest deferred **241.2/250.0 KB** |
+| Full Chromium e2e | **220 passed, 0 failed** (9.4 min, clean run). First run: 219/220 — one contact-cascade cadence assertion in `progressive-block-reveals.spec.ts` measured heading/content `animationstart` timestamps 0.1ms apart (a documented load-timing flake class: identical/near-identical timestamps mean both events dispatched in one rendering update after a main-thread stall; the blur value has no timing path — delays come from item indexes/slot vars). Standalone rerun **6/6 passed**; full-suite rerun clean |
+| `npm run format:check` | exactly the **18 pre-existing** files, zero new violations |
+
+**Visual evidence (12px vs the 20px `after/` frames):**
+`C:/Users/hp/AppData/Local/Temp/opencode/cp7-reveal-c/softened/` (same
+5 frames + state dumps; mid-flight states identical to the 20px run —
+card:1 holds at opacity **0.15** through its slot delay, settled all
+`played`/opacity 1). Heading edge energy at 130ms **11.21 → 14.26**
+(measurably sharper = softer effect); mid-frame diffs 2.9–3.1% confined
+to the reveal band; hero control 0.48% and settled 0.46% — starfield
+noise only, final states identical.
+
+### Limitations / scope
+
+- Constants in `revealPolicy.ts` are contract-only (CSS hardcodes the
+  values) — kept in sync manually; the e2e tuples are the enforcement.
+- Desktop hero clipping remains the separate known issue; `format:check`
+  still fails only on the 18 pre-existing files (never reformatted);
+  `id problem.png` and `reference video.mp4` stay untracked.
+- **STOP after C:** no Refinement D, no T6/T7, no stage/commit/push —
+  presented for owner visual approval.
+
+## CP7 Refinement D — glassmorphism, themed scrollbar, yaw removal, 3D lighting (2026-11-29)
+
+> **Correction (2026-11-30):** the owner rejected three defects — the
+> scrollbar rendered as the OS 15px arrow bar, the approach blocks kept
+> 12px, and the scroll suspension below caused a sharp↔blurry flip. The
+> scroll-suspension mitigation described in this section was **removed**
+> (constant frost; a carrier-`::before` fix also resolved a reveal
+> recorder regression), and `scrollbar-color` is now Firefox-scoped
+> inside `@-moz-document url-prefix()`. See **“Refinement D — owner
+> rejection fixes + correction note (2026-11-30)”** at the end of this
+> file for the corrected state and re-run gates.
+
+
+**Goal:** execute the owner-approved Refinement D scope on top of the
+approved C build: **D1** glassmorphism on the header, project cards and
+approach panels (T6, `01-04-SUP-CP7-PLAN.md:86-87`), **D2** a themed
+scrollbar, **D3** full removal of the profile-card load-time yaw/showcase
+rotation, **D4** the front sheen + drag key-light coupling — preserving
+the hero/Projects entrance sequence, the C reveal contract (650ms /
+24px / 0.15→1 / 140ms stagger / 12px blur), CP7 A/B, Gray Shine
+(except the approved D4 roughness change), reduced-motion,
+Pause/Resume, keyboard behavior, no-JS fallback, native scrolling and
+layout stability. Strictly scoped to D; `.planning/REQUIREMENTS.md:60`
+("No glassmorphism in Phase 1") is superseded by the owner-approved
+T6/D plan.
+
+### Changes (9 source files + 4 test files; 5 modified, 4 added)
+
+| File | Change |
+|---|---|
+| `src/styles/global.css` | `:root` tokens `--glass-surface: rgba(29,32,37,0.78)`, `--glass-border: rgba(244,244,244,0.08)`, `--glass-highlight: rgba(244,244,244,0.14)`; one grouped glass rule in `@layer components` for `.site-header`, `.project-card`, `.approach-overview`, `.approach-workflow` (translucent tint + hairline borders + `inset 0 1px 0` highlight + `blur(12px) saturate(1.4)` backdrop-filter); `html.is-scrolling` suspension rule (below); `@supports not (backdrop-filter)` fallback → opaque `--color-card`; D2 `scrollbar-color` on `:root` + `::-webkit-scrollbar` track/thumb/hover colors only (no width declarations anywhere). Hand-edited (18-file Prettier baseline) |
+| `src/components/motion/glassScrollActivity.ts` | **new** — `GLASS_SCROLL_RESTORE_MS = 150`, `ensureGlassScrollSuspension()`: one passive scroll listener adds/removes `is-scrolling` on `<html>` (mirrors `revealPolicy.ensureScrollTempoTracking` pattern) |
+| `src/entry-client.tsx` | imports and calls `ensureGlassScrollSuspension()` before `hydrateRoot` |
+| `src/components/motion/cardLighting.ts` | **new pure module** — `CARD_KEY_LIGHT_REST = {x:1,y:1,z:2}`, `stepCardKeyLight(light, target\|null, dt)`: exponential ease rate 10/s, snap 1e-4, dt freeze/clamp 0.25, non-finite target → rest goal, **z never couples** |
+| `src/components/motion/LanyardScene.tsx` | `keyLightRef` + `stepCardKeyLight` step in `useFrame` (`runtime.paused ? 0 : rawDelta`); `Lanyard3dRuntime.keyLight` |
+| `src/lanyard3d.ts` | runtime `keyLight` init `{...CARD_KEY_LIGHT_REST}`; writes `host.dataset.lanyardKeylight` (`toFixed(4)` ×3) on `.profile-card-lanyard3d` |
+| `src/components/motion/cardMaterials.ts` | front roughness **0.8 → 0.55** (approved D4 sheen) |
+| `src/components/motion/lanyard3dPhysics.ts` | **D3 removals:** `LANYARD3D_DROP_YAW_DEG`, the `swivel` field + copyState, spawn yaw/swivel (spawn yaw now 0; pitch −50°/roll 12°/drop ratios kept), `stepSwivel` + its call, showcase gravity boost (gravity now always `config.gravity`), doubled rope iterations (now `config.ropeIterations`); both settle gates `if (state.swivel) return false;` removed |
+| `tests/e2e/glassmorphism.spec.ts` | **new, 5 tests** — D1 surfaces, `@supports not` fallback, ProfileCard stays solid, scroll-suspension arm/restore, D2 scrollbar |
+
+No pre-existing test count changed except deliberate D3/D4 retargets:
+e2e **220 → 226** (+5 glassmorphism, +1 D4 key-light test in
+`lanyard3d.spec.ts`), unit **237 → 242** (+5 `cardLighting.test.ts`).
+
+### Honest D3 re-pins (measured at GREEN, before/after same fixture)
+
+The removed yaw/showcase motion changed deterministic reference numbers;
+every moved bound was re-pinned to the measured value rather than being
+loosened blindly — the rest rig itself is unchanged:
+
+| Pin | Old → new bound | Measured |
+|---|---|---|
+| drop distance | `> 180` | 193.47 |
+| peak velocity | `< -800` | −948.18 |
+| spawn `\|yaw\|` | `< 20` (was tighter) | 13.916° |
+| mobile gap | `> 0.28` | 0.29388 |
+| reference `caughtAt` | `< 0.75` | 0.40 desktop / 0.633 mobile strap |
+| e2e entrance spawn yaw | `\|yaws[0]\| < 20` | within |
+
+The spawn yaw is now the forced roll+pitch coupling artifact
+(`atan2(sin50°·sin12°, cos50°)`-class; normal-z 0.643 vs 0.396 before —
+the card tip faces camera), not authored yaw. Kept unchanged:
+`maxYaw < 30` (13.916), `maxAbsRightZ < 0.5` (0.082), settle `< 210`
+frames (167 desktop / 201 mobile), settleMs 1000–3500 (2783); the
+overshoot comment was updated to the measured 0.409px.
+
+### Scroll-perf root cause and mitigation (D1)
+
+The full-suite run after the glass landed failed the constellation
+scroll-cadence gate (`frames > 25`, `p90 < 34`) with the documented
+broken ~22 fps signature. Controlled three-experiment attribution:
+
+| Experiment | Result |
+|---|---|
+| glass with `backdrop-filter` disabled entirely | **PASS** |
+| glass, header-only blur | **PASS** |
+| glass, cards/panels-only blur | **FAIL**, p90 35.2ms |
+| full glass as shipped | **FAIL**, 22 frames first run / p90 45.1ms isolated |
+
+Cause: the compositor re-blurs the large panels every frame their
+backdrop (the fixed `.page-starfield`) changes during scroll. Mitigation
+(plan-compliant — the plan mandates the blur at rest, which is where
+glass is judged): `html.is-scrolling .project-card, .approach-overview,
+.approach-workflow { backdrop-filter: none }` while actively scrolling;
+the header keeps its frost at all times; the full blur returns 150ms
+after the last scroll event via the `is-scrolling` class. The tint,
+hairline and highlight stay during scroll; behind those panels the
+backdrop is only the faint starfield, so the unfrozen tint reads
+identically. Without JS the class never appears and the frost is
+always-on (no-JS fallback unchanged). **[Superseded 2026-11-30: this
+suspension was rejected by the owner as a sharp↔blurry flip and
+removed — the frost is now constant; the cadence gate passes without
+it.]**
+
+### TDD evidence (RED → GREEN)
+
+1. **RED D1/D2** — new `glassmorphism.spec.ts` failed against the
+   pre-D build (no glass surfaces, no scrollbar theme, no `@supports`
+   rule).
+2. **RED D3** — retargeted entrance e2e + physics/reference unit pins
+   failed on the removed yaw/showcase constants.
+3. **RED D4** — `cardLighting.test.ts` (5) and the `D4:` key-light e2e
+   failed: no module, no dataset attribute.
+4. **RED scroll-suspension** — `a scroll event arms the is-scrolling
+   class: Expected true, Received false` (module missing).
+5. **GREEN** — glassmorphism **5/5** (incl. suspension), constellation
+   **14/14**, entrance e2e **5/5**, physics unit **30/30**, reference +
+   materials unit green, cardLighting unit **5/5**, D4 e2e green.
+
+### Full gates (2026-11-29, post-D build)
+
+| Gate | Result |
+|---|---|
+| Vitest | **242/242 passed**, 21 files |
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0, `--max-warnings=0` |
+| `npm run build` + budgets | passed; initial JS **98.1/110.0 KB** gzip, CSS **6.9/8.0 KB**, largest deferred **241.1/250.0 KB**, total JS **367.1/400.0 KB** |
+| Full Chromium e2e | **226 passed, 0 failed**, 9.3 min, incl. axe AA desktop + 375px |
+| `npm run format:check` | exactly the **18 pre-existing** files (new files Prettier-written; `global.css` hand-edited as before) |
+
+### Visual evidence
+
+`C:/Users/hp/AppData/Local/Temp/opencode/d-screenshots/` — 8 PNGs:
+`desktop-1-spawn-frame`, `desktop-2-hero-glass-rest`,
+`desktop-3-projects-glass`, `desktop-4-approach-glass`,
+`desktop-5-drag-keylight` (1280×720), `mobile-{1-hero,2-projects,
+3-approach}-glass` (375×812@2x). Verified: glass header/cards/panels with
+hairline highlight, ProfileCard solid, front-facing load frame, sections
+captured at the right scroll positions (projects 793, approach 2214 —
+confirmed by a state log with instant scrolls; the first capture pass
+used smooth `scrollIntoViewIfNeeded` and landed mid-flight).
+
+Key-light coupling readings from `data-lanyard-keylight`: **rest
+`1.0000,1.0000,2.0000` → during drag `1.1798,0.1214,2.0000`** (x/y
+coupled to the pointer, **z frozen at 2** as designed); pose during the
+same drag `0.1613,-1.2806,0.52,0.00,0.00,0.52`.
+
+Evidence-integrity note: the harness image-read tool served stale
+cached images by path for later reads, so all 8 PNGs were independently
+re-verified by decoding the PNG bytes (header-tint/section pixel
+signatures, per-file SHA-256) — the files on disk are correct.
+
+### Limitations / scope
+
+- Glass is judged at rest; during active scroll the large panels keep
+  their tint/hairline but suspend the blur (measured cause, above).
+  **[Superseded 2026-11-30: suspension removed — frost is constant.]**
+- ProfileCard intentionally keeps its solid surface (scoped out of D).
+- Desktop hero clipping remains the separate known issue;
+  `format:check` still fails only on the 18 pre-existing files;
+  `id problem.png` and `reference video.mp4` stay untracked.
+- **STOP after D:** no T7, no stage/commit/push — presented for owner
+  visual approval.
+
+---
+
+## Refinement D — owner rejection fixes + correction note (2026-11-30)
+
+The owner rejected three D defects: (A) the scrollbar rendered as the
+OS's 15px arrow bar instead of `themed scrollbar example.png`, (B) the
+approach blocks kept 12px instead of the references' generous rounding,
+(C) frost suspended during scroll (sharp↔blurry flip). Everything else
+from D and prior refinements stayed. **This note corrects the D section
+above where it describes the suspension and the scrollbar mechanism.**
+
+### Fixes
+
+- **Fix A — 8px arrowless pill.** Root cause: Chromium gives the
+  standard `scrollbar-color` precedence over `::-webkit-scrollbar`, so
+  the active value reverted the bar to the OS classic rendering
+  (clientWidth 1265 = 15px with arrow chevrons + 9px thumb; the
+  authored rule measured 1272 = 8px). `!important` on the webkit rule
+  does **not** win. Resolution: `scrollbar-color` is now scoped to
+  Firefox inside `@-moz-document url-prefix()` — Chromium drops that
+  at-rule entirely (computed `scrollbar-color: auto`, the 8px webkit
+  pill applies: clientWidth 1272, thumb 4→8→4 fully rounded, no arrow
+  buttons anywhere, #333537 on the #080808 track), Firefox keeps the
+  color pair at its default width. `scrollbar-width` still untouched.
+- **Fix B — 24px corners.** `border-radius: 24px` on
+  `.approach-overview`/`.approach-workflow`; cards keep 12px, header
+  stays square. Pixel best-fit on the rendered corner: 21.9px
+  (rmse 0.17) vs 12px (rmse 4.70) — the ~2px gap is the 1px hairline
+  border + edge-threshold bias; computed style asserts exactly 24px.
+- **Fix C — constant frost.** The `html.is-scrolling` suspension rule
+  and `glassScrollActivity.ts` were removed entirely (no
+  `ensureGlassScrollSuspension`, no `is-scrolling` references remain in
+  `src/`); every glass surface keeps its backdrop blur at rest and
+  mid-scroll alike (mid-scroll probe: header `blur(12px)
+  saturate(1.4)`, card carrier `blur(2px)`). Native scrolling, layout
+  stability, no-JS fallback unchanged.
+
+### Correction: reveal-cascade regression root cause + carrier fix
+
+The D-era suspension had been masking a compositing conflict. With
+constant frost, `motion.spec.ts:1890`'s in-page rAF recorder started
+missing the reveal window: a card's own `backdrop-filter` composited
+with the same element's animated child `filter: blur(12px)→0` stretched
+frames to 33–50ms at the flush instant (flush t=3654, last tick t=3646,
+read t=3685), so the recorder's ticks skipped the 0.15→1 opacity ramp
+even though the live DOM showed `playing`. Root cause confirmed by
+pixel probes (stripe sampling std 24.5→0.9 proved the backdrop samples;
+static frost alone costs ~16.7ms, i.e. one frame).
+
+**Fix:** card/panel frost moved onto a `::before` carrier
+(`z-index: -1`, `isolation: isolate`, `border-radius: inherit`,
+surface `position: relative`) so the carrier's backdrop never includes
+the animating subtree. The header keeps its direct backdrop-filter (no
+child filter animation there). Config C: header `blur(12px)
+saturate(1.4)` direct, cards `blur(2px)` via carrier, panels
+`blur(8px)` via carrier. D1's `styleOf()`/`pick()` fall back to
+`getComputedStyle(el, '::before')` when the element's own backdrop is
+empty. The gate test and `motion.spec.ts` were never modified.
+
+### TDD / gates (2026-11-30, post-fix)
+
+RED-first confirmed for A/B/C before the fixes; the carrier change was
+driven by the failing recorder assertion and validated end-to-end.
+
+| Gate | Result |
+|---|---|
+| Vitest | **242/242 passed**, 21 files |
+| `npm run typecheck` | exit 0 (temporary `zz-debug-cascade.spec.ts` deleted) |
+| `npm run lint` | exit 0, `--max-warnings=0` |
+| `npm run build` + budgets | passed; CSS **6.8/8.0 KB** gzip |
+| Full Chromium e2e | **227 passed, 0 failed**, 9.4 min, incl. axe AA desktop + 375px, reveal cascade, cadence gate |
+| `npm run format:check` | exactly the **18 pre-existing** files |
+
+### Visual evidence (headed, 1280×720)
+
+`C:/Users/hp/AppData/Local/Temp/opencode/d-refs/shots/` —
+`fixA-scrollbar.png` (40px closeup: 8px bar, thumb y1–152 width 4→8→4,
+zero arrow pixels top and bottom), `fixB-corner.png` (24px arc fit),
+`fixB-panels.png`, `fixC-midscroll.png` (constant frost mid-scroll),
+plus the earlier `final-top/cards/panels`. Headless uses overlay
+scrollbars, so bar pixels were captured headed.
+
+### Scope reminders
+
+- `id problem.png` and `reference video.mp4` stay untracked; nothing
+  staged/committed/pushed; no T7; cadence-gate test untouched.
+
+## Refinement D — approach panels return to plain (2026-12-02)
+
+> Owner decision **“go with A”**: the two approach sections
+> (`.approach-overview` “Software shaped by the problem” and
+> `.approach-workflow` “How I Work”) drop glassmorphism and return to
+> the plain pre-D look. Header and project cards keep their glass.
+
+**What changed**
+
+- `src/styles/global.css` (hand-edited, Prettier baseline untouched):
+  the two panels were removed from the grouped tint/hairline rule, the
+  carrier `position`/`isolation` block, the carrier `::before` base
+  rule, the panels' `blur(8px)` frost rule, and the
+  `@supports not (backdrop-filter)` fallback. The **24px radius rule
+  stays** (Fix B approval; invisible without a surface). Header
+  `blur(12px) saturate(1.4)` direct and card `blur(2px)` via carrier
+  are unchanged.
+- `tests/e2e/glassmorphism.spec.ts`: `GLASS_SURFACES` is now
+  `['.site-header', '.project-card']`; new `PLAIN_SURFACES` asserts
+  both panels read transparent (`rgba(0, 0, 0, 0)`), no backdrop blur,
+  no inset shadow, no `::before` carrier (`content: none`), and keep
+  24px radius. The `@supports not` test additionally asserts the
+  panels are absent from the fallback block, and the constant-frost
+  test now requires them to read `none` through the scroll while
+  header/cards stay frosted.
+
+**TDD / gates (2026-12-02)**
+
+RED-first: the rewritten spec failed 3/7 against the glassed CSS
+(tint present, fallback covered the panels, `blur(8px)` through the
+scroll) exactly as predicted; 4 untouched assertions stayed green.
+After the CSS edit (and one rebuild — `npm run preview` serves stale
+`dist/`):
+
+| Gate | Result |
+|---|---|
+| Glassmorphism spec | **7/7 passed** |
+| Vitest | **242/242 passed**, 21 files |
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0, `--max-warnings=0` |
+| `npm run build` + budgets | passed; CSS **6.8/8.0 KB** gzip |
+| Full Chromium e2e | **228 passed, 0 failed**, 8.5 min, incl. axe AA desktop + 375px, reveal contract, cadence gate (the +1 vs 227 is the new plain-panels test) |
+| `npm run format:check` | exactly the **18 pre-existing** files (spec stays clean) |
+
+**Visual evidence (headed, PIL)**
+
+`shots/plain-overview.png`, `shots/plain-workflow.png`,
+`shots/plain-approach-full.png` vs the glassed `final-panels.png`:
+panel-bottom strip mean went `(31,33,37)` blue-biased tint → neutral
+`(12,12,13)`/`(21,21,21)`; brightness floor dropped **25 → 8** (page
+`#080808` shows through again); top-edge hairline bright pixels
+**1920 → 0–7** (star pixels only).
+
+**Scope reminders**
+
+- Same as above: nothing staged/committed/pushed; `motion.spec.ts`
+  and the cadence-gate test untouched; `global.css` hand-edited only.

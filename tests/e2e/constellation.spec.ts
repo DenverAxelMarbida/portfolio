@@ -117,7 +117,7 @@ test.describe('ambient', () => {
     await waitForCanvasMode(page);
     await expect(page.locator('.page-starfield .page-starfield-canvas')).toBeVisible();
     expect(await canvasFrames(page, STARFIELD_CANVAS)).toBeGreaterThan(0);
-    await expect(page.getByRole('button', { name: /Pause animations/i })).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Animation toggle' })).toBeVisible();
   });
 
   test('both ambient layers animate independently', async ({ page }) => {
@@ -391,7 +391,7 @@ test.describe('ambient', () => {
     await page.goto('/');
     await waitForCanvasMode(page);
     await page.waitForTimeout(250);
-    await page.getByRole('button', { name: /Pause animations/i }).click();
+    await page.getByRole('switch', { name: 'Animation toggle' }).click();
     await expect(page.locator('.page-starfield')).toHaveAttribute(
       'data-page-starfield-mode',
       'static',
@@ -408,14 +408,14 @@ test.describe('ambient', () => {
     await page.goto('/');
     await waitForCanvasMode(page);
     await page.waitForTimeout(200);
-    await page.getByRole('button', { name: /Pause animations/i }).click();
+    await page.getByRole('switch', { name: 'Animation toggle' }).click();
     await expect(page.locator('.page-starfield')).toHaveAttribute(
       'data-page-starfield-mode',
       'static',
     );
     await page.waitForTimeout(100);
 
-    await page.getByRole('button', { name: /Resume animations/i }).click();
+    await page.getByRole('switch', { name: 'Animation toggle' }).click();
     await waitForCanvasMode(page);
     const before = await totalFrames(page);
     await page.waitForTimeout(350);

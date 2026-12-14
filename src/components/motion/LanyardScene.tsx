@@ -15,6 +15,7 @@ import { deriveLanyardAnchorGeometry, type LanyardAnchorMode } from './profileCa
 import { clampConstellationDpr } from './constellationGeometry';
 import { CARD_THICKNESS_RATIO, createCardMaterials, disposeCardMaterials } from './cardMaterials';
 import { createCardGeometry } from './cardGeometry';
+import { stepCardKeyLight, type CardKeyLight } from './cardLighting';
 import { cardHitRect, createLanyard3dCamera } from './lanyard3dProjection';
 
 /**
@@ -43,6 +44,9 @@ export interface Lanyard3dRuntime {
   state: Lanyard3dState;
   dragging: boolean;
   target: Vec3 | null;
+  /** D4: coupled key-light position (exact rest 1, 1, 2); the frame loop
+   *  steps it toward the drag pointer and the host publishes it per frame. */
+  keyLight: CardKeyLight;
   /** Pause bridge: frozen frameloop, no stepping. */
   paused: boolean;
   /** Per-frame host callback: projected card rect + physics pose. */
@@ -136,6 +140,7 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
   const cardRef = useRef<THREE.Mesh>(null);
   const strapRef = useRef<THREE.Mesh>(null);
   const clipRef = useRef<THREE.Group>(null);
+  const keyLightRef = useRef<THREE.DirectionalLight>(null);
   const accumulatorRef = useRef(0);
   const basis = useMemo(() => new THREE.Matrix4(), []);
   const rightVector = useMemo(() => new THREE.Vector3(), []);
@@ -226,6 +231,19 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
       }
     }
 
+    // D4: the key light couples to the drag pointer so the front sheen
+    // travels with the card under the finger, and eases back to the exact
+    // rest rig (1, 1, 2) after release. Pause freezes it with everything else.
+    runtime.keyLight = stepCardKeyLight(
+      runtime.keyLight,
+      runtime.dragging ? runtime.target : null,
+      runtime.paused ? 0 : rawDelta,
+    );
+    const keyLight = keyLightRef.current;
+    if (keyLight) {
+      keyLight.position.set(runtime.keyLight.x, runtime.keyLight.y, runtime.keyLight.z);
+    }
+
     // Host bookkeeping: perspective-projected card rect for the drag hit
     // proxy and the test-exposed pose attribute. The rect is the padded
     // footprint of the volumetric slab through the real camera — a z=0
@@ -261,7 +279,7 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
   return (
     <group>
       <ambientLight intensity={0.85} />
-      <directionalLight position={[1, 1, 2]} intensity={0.55} />
+      <directionalLight ref={keyLightRef} position={[1, 1, 2]} intensity={0.55} />
       <directionalLight position={[-1, 0.5, 1]} intensity={0.2} />
       <directionalLight position={[-1, 1, -2]} intensity={0.8} />
       {/* Strap root ring */}

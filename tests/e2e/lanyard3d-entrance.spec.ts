@@ -47,23 +47,21 @@ async function recordEntrance(page: Page, mobile: boolean) {
       const first = samples[0]!;
       const drop = first.pose[1]! - pose[1]!;
       const yaw = Math.abs(pose[3]!);
+      // Refinement D: the entrance is a front-facing drop — no swivel, no
+      // side/back showcase. The only frames worth keeping are the spawn, the
+      // fall itself, and the exact rest handoff. Rest requires the pose to be
+      // frozen across consecutive mutations (the sim pins the exact rest
+      // state), so a mid-swing zero-crossing of center x can never fake it.
+      const previous = samples.at(-2);
+      const frozen = previous !== undefined && previous.pose.join() === pose.join();
       const key =
         samples.length === 1
           ? 'start'
-          : yaw > 75 && yaw < 110 && !window.__entrance.frames.side
-            ? 'side'
-            : yaw > 170 && !window.__entrance.frames.back
-              ? 'back'
-              : window.__entrance.frames.back &&
-                  yaw < 70 &&
-                  yaw > 20 &&
-                  !window.__entrance.frames.return
-                ? 'return'
-                : drop > 0.15 && yaw > 10 && !window.__entrance.frames.falling
-                  ? 'falling'
-                  : yaw < 0.01 && Math.abs(pose[0]!) < 0.0001
-                    ? 'rest'
-                    : null;
+          : drop > 0.15 && !window.__entrance.frames.falling
+            ? 'falling'
+            : frozen && yaw < 0.01 && Math.abs(pose[0]!) < 0.0001
+              ? 'rest'
+              : null;
       const canvas = host.querySelector('canvas');
       // Mutation delivery follows the R3F render in the same task, before
       // Chromium clears the non-preserved WebGL drawing buffer.
@@ -202,19 +200,19 @@ for (const width of [1280, 375]) {
     expect(downward.filter((step) => step > 2).length).toBeGreaterThan(3);
     expect(overshootPx).toBeGreaterThan(0);
     expect(overshootPx).toBeLessThan(30);
-    // Reference entrance starts foreshortened, oscillates through front, and
-    // presents the back before returning to the original content.
+    // Refinement D: the entrance opens front-facing (spawn normal-azimuth
+    // 13.9° — the roll+pitch tip artifact, not a turn-away; the face still
+    // points 64% at the camera) and stays front-facing — it drops, arrests
+    // and settles without ever turning to a side or back view.
     const yaws = samples.map((sample) => sample.pose[3]!);
-    expect(Math.abs(yaws[0]!)).toBeGreaterThan(30);
-    expect(Math.abs(yaws[0]!)).toBeLessThan(70);
-    expect(Math.max(...yaws.map(Math.abs))).toBeGreaterThan(170);
-    expect(yaws.some((yaw) => yaw > 10 && yaw < 40)).toBe(true);
+    expect(Math.abs(yaws[0]!)).toBeLessThan(20);
+    expect(Math.max(...yaws.map(Math.abs))).toBeLessThan(30);
     let maxYawStep = 0;
     for (let i = 1; i < yaws.length; i += 1) {
       // Shortest angular distance, so a wrap cannot masquerade as continuity.
       maxYawStep = Math.max(maxYawStep, Math.abs(((yaws[i]! - yaws[i - 1]! + 540) % 360) - 180));
     }
-    // Up to 33ms of simulation per frame during the fast showcase transit.
+    // Continuity through the fast arrest frames (up to 33ms simulated/frame).
     expect(maxYawStep).toBeLessThan(65);
     expect(Math.abs(first.pose[4]!)).toBeGreaterThan(40);
     expect(Math.abs(first.pose[5]!)).toBeGreaterThan(8);
@@ -223,15 +221,10 @@ for (const width of [1280, 375]) {
     expect(frames.start).toBeDefined();
     expect(frames.falling).toBeDefined();
     expect(frames.rest).toBeDefined();
-    expect(frames.side).toBeDefined();
-    expect(frames.back).toBeDefined();
-    expect(frames.return).toBeDefined();
 
     const start = await canvasBounds(page, frames.start!.png);
     const falling = await canvasBounds(page, frames.falling!.png);
     const rest = await canvasBounds(page, frames.rest!.png);
-    const back = await canvasBounds(page, frames.back!.png);
-    const returning = await canvasBounds(page, frames.return!.png);
     const canvasCssWidth = await page
       .locator('.profile-card-lanyard3d canvas')
       .evaluate((c) => c.getBoundingClientRect().width);
@@ -239,11 +232,11 @@ for (const width of [1280, 375]) {
     expect((rest.top - start.top) / dpr).toBeGreaterThan(width === 1280 ? 80 : 20);
     expect(falling.top).toBeGreaterThan(start.top);
     expect(start.bottom - start.top).toBeLessThan((rest.bottom - rest.top) * 0.85);
+    // Front-facing at spawn: the foreshortened card still shows the portrait.
+    expect(start.portraitPixels).toBeGreaterThan(500);
     expect(falling.portraitPixels).toBeGreaterThan(500);
     expect(rest.portraitPixels).toBeGreaterThan(500);
-    expect(back.portraitPixels).toBe(0);
-    expect(returning.portraitPixels).toBeGreaterThan(500);
-    for (const frame of [start, falling, back, returning, rest]) {
+    for (const frame of [start, falling, rest]) {
       // No empty scanline between the painted anchor, rope, clip and card.
       expect(frame.maxGap).toBeLessThanOrEqual(2);
     }
@@ -265,8 +258,6 @@ for (const width of [1280, 375]) {
           start,
           falling,
           rest,
-          back,
-          returning,
           samples,
         },
         null,
@@ -381,7 +372,7 @@ test('B: the drag proxy covers the foreshortened entrance card', async ({ page }
   // the padded planar rect, so drags near those corners missed the proxy.
   //
   // Every pose mutation is scanned (no pose filter): the deficit comes and
-  // goes across the entrance and the showcase swivel, so a single captured
+  // goes across the entrance drop and swing, so a single captured
   // frame can land on a benign pose. Per-side minima are accumulated over
   // all frames and the worst frame's pixels are kept as evidence.
   //

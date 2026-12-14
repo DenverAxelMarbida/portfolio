@@ -5,7 +5,7 @@
   "displayName": "ERP Quotation Migrator",
   "headline": "Turning PDF Quotations into Structured, Editable Records",
   "headlineKind": "intended-outcome",
-  "summary": "PDF quotation extraction and Excel monitor automation.",
+  "summary": "A web-based quotation processing and Excel automation system that uses deterministic PDF extraction, rule-based parsing, and human-in-the-loop data validation. It pairs quotation upload and extraction with an Excel session view that produces a generated workbook.",
   "problem": null,
   "proposedSolution": null,
   "intendedOutcomes": [],

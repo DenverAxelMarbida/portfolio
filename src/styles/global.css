@@ -34,6 +34,12 @@
     --header-chrome: 64px;
     --radius-control: 8px;
     --radius-card: 12px;
+    /* Refinement D1 — glass surfaces: a charcoal tint (0.78 keeps header
+       text ≥ 6:1 even over bright content scrolling underneath), a faint
+       light edge, and the top hairline highlight. */
+    --glass-surface: rgba(29, 32, 37, 0.78);
+    --glass-border: rgba(244, 244, 244, 0.08);
+    --glass-highlight: rgba(244, 244, 244, 0.14);
     /* Fallback strap length and the shell-local gap above the card; on wide
        layouts the strap length is measured at runtime instead. */
     /* CP7 T4: owner correction — the resting strap is slightly shorter so
@@ -194,7 +200,9 @@
 
   .site-header {
     /* Above .site-main so the lanyard entering from the page top disappears
-       behind the opaque header instead of painting over the navigation. */
+       behind the frosted header instead of painting over the navigation. */
+    position: sticky;
+    top: 0;
     z-index: 2;
     border-bottom: 1px solid var(--color-border-subtle);
     background-color: var(--color-background);
@@ -313,16 +321,88 @@
   .nav-list a {
     display: flex;
     align-items: center;
+    position: relative;
     min-height: 44px;
     padding: 8px 12px;
     border-radius: var(--radius-control);
     color: var(--color-foreground);
     text-decoration: none;
+    transition: color 200ms ease-out;
   }
 
   .nav-list a:hover {
-    background-color: var(--color-surface);
-    text-decoration: underline;
+    color: #ffffff;
+  }
+
+  /* Center-out underline: two half-bars growing from the link's middle.
+     The bars stay static flex items — `right`/`left: 50%` only document
+     the anchor (inert on static boxes, so they read back as percentages);
+     real placement is margin choreography: each bar's margins cancel its
+     width exactly, so the label never shifts while the bars grow
+     leftward/rightward from the center. */
+  .nav-list a::before,
+  .nav-list a::after {
+    content: '';
+    height: 2px;
+    background-color: #ffffff;
+    align-self: flex-end;
+  }
+
+  .nav-list a::before {
+    right: 50%;
+    width: 0;
+    min-width: 0;
+    margin-left: 50%;
+    margin-right: -50%;
+    transition:
+      width 200ms ease-out,
+      min-width 200ms ease-out,
+      margin-left 200ms ease-out,
+      margin-right 200ms ease-out;
+  }
+
+  .nav-list a::after {
+    left: 50%;
+    width: 0;
+    min-width: 0;
+    margin-left: -50%;
+    margin-right: 50%;
+    transition:
+      width 200ms ease-out,
+      min-width 200ms ease-out,
+      margin-left 200ms ease-out,
+      margin-right 200ms ease-out;
+  }
+
+  /* Hover: `min-width` counters the fixed `-12px` margin during intrinsic
+     sizing (percentage margins collapse to 0 there), so the link keeps its
+     rest width while each bar grows to exactly half the border box. */
+  .nav-list a:hover::before {
+    width: calc(50% + 12px);
+    min-width: 12px;
+    margin-left: -12px;
+    margin-right: -50%;
+  }
+
+  .nav-list a:hover::after {
+    width: calc(50% + 12px);
+    min-width: 12px;
+    margin-left: -50%;
+    margin-right: -12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nav-list a,
+    .nav-list a::before,
+    .nav-list a::after {
+      transition: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .nav-list a,
+  html[data-motion-policy='paused'] .nav-list a::before,
+  html[data-motion-policy='paused'] .nav-list a::after {
+    transition: none;
   }
 
   @media (max-width: 767px) {
@@ -525,10 +605,10 @@
     animation: none;
   }
 
-  /* CP7 T4 final visual-parity refinement: content groups rise as a
-     staggered cascade matching the owner's approved interactive simulation —
-     520ms cubic-bezier(.2, .75, .25, 1), opacity 0 → 1.00, 18px, smooth
-     overlapping animations (a block never waits for the previous to finish).
+  /* CP7 T4 staggered cascade, retargeted by CP7 Reveal Refinement C: content
+     groups enter as a soft focus-in — 650ms cubic-bezier(.2, .75, .25, 1),
+     opacity 0.15 → 1.00, blur 12px → 0, 24px rise, smooth overlapping
+     animations (a block never waits for the previous to finish).
      The cascade position comes from two sources: the item index inside its
      wave (140ms per step) plus the wave's coordinated cascade delay
      (--reveal-slot-delay), which Reveal.tsx sets inline per viewport-entry
@@ -538,11 +618,12 @@
      coordination window instead of restarting at 0. A solo arrival (each
      mobile stacked card, each independent entry) gains no delay, and slots
      never accumulate page-wide.
-     Armed pending waves are held invisible by the rule below; the
-     animation's backwards fill keeps them invisible through their slot
-     delay, so there is no visible seam when the wave starts. */
+     Armed pending waves are held invisible by the rule below; once the wave
+     starts, the animation's backwards fill holds each delayed block at the
+     start state (0.15 opacity / 12px blur) through its slot delay, so the
+     cascade flows from a soft ghost instead of popping in. */
   [data-reveal='playing'] [data-reveal-item] {
-    animation: section-reveal-rise 520ms cubic-bezier(.2, .75, .25, 1) both;
+    animation: section-reveal-rise 650ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
     animation-delay: var(--reveal-slot-delay, 0ms);
   }
 
@@ -560,13 +641,17 @@
 
   @keyframes section-reveal-rise {
     from {
-      opacity: 0;
-      transform: translateY(18px);
+      opacity: 0.15;
+      transform: translateY(24px);
+      filter: blur(12px);
     }
 
     to {
       opacity: 1;
       transform: none;
+      /* Explicit none: under fill:both the settled wave must drop the blur
+         entirely, not keep an animated filter stacking context. */
+      filter: none;
     }
   }
 
@@ -652,12 +737,19 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 8px;
     min-height: 48px;
     padding: 12px 20px;
     border: 1px solid transparent;
     border-radius: var(--radius-control);
     font-weight: 600;
     text-decoration: none;
+  }
+
+  .button svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
   }
 
   .button-primary {
@@ -672,12 +764,84 @@
     color: var(--color-foreground);
   }
 
-  .button-primary:hover {
+  /* Refinement E — accent slide + zoom: a monochrome fill rides a ::before
+     layer up from the bottom edge while the control zooms. The layer sits at
+     z-index -1 inside the control's own isolation context, so it paints over
+     the control background but never behind the page; overflow hides it at
+     rest. Shared by every control that carries the pattern. */
+  .button,
+  .nav-toggle {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    transition: transform 250ms ease-out;
+  }
+
+  .button::before,
+  .nav-toggle::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    transform: translateY(100%);
+    transition: transform 250ms ease-out;
+  }
+
+  .button-primary::before {
     background-color: #ffffff;
   }
 
-  .button-secondary:hover {
+  .button-secondary::before,
+  .nav-toggle::before {
     background-color: var(--color-surface);
+  }
+
+  /* The zoom and slide are fine-pointer enhancements only; coarse pointers
+     never move. */
+  @media (hover: hover) and (pointer: fine) {
+    .button:hover,
+    .nav-toggle:hover {
+      transform: scale(1.04);
+    }
+
+    .button:hover::before,
+    .nav-toggle:hover::before {
+      transform: translateY(0);
+    }
+  }
+
+  /* Reduced motion keeps every control static — the buttons and the switch
+     alike (the switch is disabled there anyway). The paused policy below
+     stops the decorative buttons only: the switch's own fill fade, thumb
+     slide and word crossfade must run even on the click that pauses it, so
+     the control never snaps (9b-smooth). */
+  @media (prefers-reduced-motion: reduce) {
+    .button,
+    .nav-toggle,
+    .button::before,
+    .nav-toggle::before,
+    .motion-switch-thumb,
+    .motion-switch-track,
+    .motion-switch-word {
+      transition: none;
+    }
+
+    .button:hover,
+    .nav-toggle:hover {
+      transform: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .button,
+  html[data-motion-policy='paused'] .nav-toggle,
+  html[data-motion-policy='paused'] .button::before,
+  html[data-motion-policy='paused'] .nav-toggle::before {
+    transition: none;
+  }
+
+  html[data-motion-policy='paused'] .button:hover,
+  html[data-motion-policy='paused'] .nav-toggle:hover {
+    transform: none;
   }
 
   .profile-card-shell {
@@ -900,7 +1064,7 @@
 
   .page-section {
     margin-top: var(--section-space);
-    scroll-margin-top: 24px;
+    scroll-margin-top: calc(var(--header-chrome) + 16px);
   }
 
   .page-section:focus-visible {
@@ -938,24 +1102,30 @@
     background-color: var(--color-card);
     transition:
       transform 180ms ease-out,
-      border-color 180ms ease-out;
+      box-shadow 180ms ease-out;
   }
 
   /* Keyboard focus receives the same feedback as hover, on every pointer class. */
   .project-card:focus-within {
     transform: translateY(-3px);
-    border-color: var(--color-border-control);
+    box-shadow:
+      0 0 24px rgba(244, 244, 244, 0.14),
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 0 0 1px var(--glass-border);
   }
 
   /* The pointer lift is a fine-pointer enhancement only; coarse pointers never move. */
   @media (hover: hover) and (pointer: fine) {
     .project-card:hover {
       transform: translateY(-3px);
-      border-color: var(--color-border-control);
+      box-shadow:
+        0 0 24px rgba(244, 244, 244, 0.14),
+        inset 0 1px 0 var(--glass-highlight),
+        inset 0 0 0 1px var(--glass-border);
     }
   }
 
-  /* Reduced motion and the shared pause policy keep the card at rest; border feedback stays. */
+  /* Reduced motion and the shared pause policy keep the card at rest; glow feedback stays. */
   @media (prefers-reduced-motion: reduce) {
     .project-card:hover,
     .project-card:focus-within {
@@ -970,13 +1140,44 @@
     transition: none;
   }
 
+  /* Per-line headline underline: each wrapped line fragment owns its own
+     background box (box-decoration-break: clone) and grows a 2px bar from
+     ITS center (0% → 100%, 240ms ease-out) on hover and keyboard focus —
+     replacing both the text-decoration underline and the old abspos half-bars.
+     `display: inline` is the owner-approved enabler (2026-12-06): inline-flex
+     is an atomic box that never fragments, so the clone technique is inert on
+     it. The 8px top padding restores the 44px tap target that leaving
+     inline-flex costs; the 4px bottom padding keeps the accepted bar offset.
+     Inline vertical padding never changes line boxes, so card layout is
+     untouched. */
   .project-card h3 a {
+    display: inline;
     color: var(--color-foreground);
     text-decoration: none;
+    padding: 8px 0 4px;
+    background-image: linear-gradient(currentColor, currentColor);
+    background-repeat: no-repeat;
+    background-position: 50% 100%;
+    background-size: 0% 2px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    transition: background-size 240ms ease-out;
   }
 
-  .project-card h3 a:hover {
-    text-decoration: underline;
+  .project-card h3 a:hover,
+  .project-card h3 a:focus-visible {
+    background-size: 100% 2px;
+  }
+
+  /* The bar keeps the snap feedback but never animates over time. */
+  @media (prefers-reduced-motion: reduce) {
+    .project-card h3 a {
+      transition: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .project-card h3 a {
+    transition: none;
   }
 
   .project-card-name {
@@ -1154,17 +1355,22 @@
   }
 
   .stack-list li {
-    padding: 6px 12px;
-    border: 1px solid var(--color-border-subtle);
-    border-radius: var(--radius-control);
-    color: var(--color-foreground);
-    font-size: 0.875rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
   }
 
-  .approach-note {
-    margin-top: 24px;
-    color: var(--color-muted);
-    font-size: 0.875rem;
+  .stack-icon {
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+  }
+
+  .stack-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
 
   .workflow-list {
@@ -1265,20 +1471,179 @@
     padding: 48px var(--gutter);
   }
 
-  .site-footer h2 {
-    margin-bottom: 8px;
-    font-size: 1.5rem;
-  }
-
   .site-footer p {
     margin: 0;
   }
 
-  .footer-links {
+  .footer-identity {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .footer-name {
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+
+  .footer-role,
+  .footer-copy {
+    color: var(--color-muted);
+    font-size: 0.9375rem;
+  }
+
+  .footer-meta {
     display: flex;
     flex-direction: column;
     gap: 4px;
     align-items: flex-start;
+  }
+
+  @media (max-width: 767px) {
+    .site-footer-inner {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+
+  .footer-icon-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: var(--radius-control);
+    color: var(--color-foreground);
+    text-decoration: none;
+    transition: background-color 200ms ease-out;
+  }
+
+  .footer-icon-link:hover {
+    background-color: rgba(244, 244, 244, 0.06);
+  }
+
+  .footer-icon-link svg {
+    display: block;
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Contact section (Task 13): eyebrow / headline / intro, then a four-field
+     form and secondary links. Token-only, monochrome; the submit reuses
+     .button-primary and the links reuse .footer-icon-link. */
+  .contact-eyebrow {
+    margin: 0 0 12px;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+  }
+
+  .contact-intro {
+    max-width: 62ch;
+    margin: 16px 0 0;
+    color: var(--color-muted);
+  }
+
+  .contact-form,
+  .contact-panel {
+    display: grid;
+    gap: 20px;
+    max-width: 680px;
+    margin-top: 32px;
+  }
+
+  .contact-panel {
+    gap: 12px;
+    padding: 24px;
+    border: 1px solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface);
+  }
+
+  .contact-panel:focus-visible {
+    outline-offset: 4px;
+  }
+
+  .contact-panel h3,
+  .contact-panel p {
+    margin: 0;
+  }
+
+  .contact-panel .button {
+    justify-self: start;
+    margin-top: 8px;
+  }
+
+  .contact-row {
+    display: grid;
+    gap: 20px;
+  }
+
+  .contact-field label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .contact-field input,
+  .contact-field textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    padding: 12px 14px;
+    border: 1px solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface);
+    color: var(--color-foreground);
+    font: inherit;
+  }
+
+  .contact-field textarea {
+    min-height: 160px;
+    resize: vertical;
+  }
+
+  .contact-field [aria-invalid='true'] {
+    border-color: var(--color-foreground);
+  }
+
+  .contact-field-error {
+    margin: 8px 0 0;
+    font-size: 0.875rem;
+  }
+
+  .contact-botcheck {
+    display: none;
+  }
+
+  .contact-form-message {
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--color-border-control);
+    border-radius: var(--radius-control);
+  }
+
+  .contact-actions .button[disabled] {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .contact-secondary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-top: 24px;
+  }
+
+  @media (min-width: 768px) {
+    .contact-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .footer-motion {
@@ -1289,36 +1654,277 @@
     max-width: 18rem;
   }
 
-  .motion-toggle {
+  /* Refinement E Task 9b — motion control is a toggle switch: a 78×24 pill
+     track with an 18px thumb and an in-track On/Off word. Padding around the
+     pill keeps the ≥48px hit area (Task 9 focus-settle geometry: the footer
+     wave snaps 24px on focus, so a short target misses clicks). */
+  .motion-switch {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 44px;
-    padding: 10px 16px;
-    border: 1px solid var(--color-border-control);
-    border-radius: var(--radius-control);
-    background-color: transparent;
-    color: var(--color-foreground);
-    font-weight: 600;
+    padding: 12px 0;
+    min-height: 52px;
+    border: 0;
+    background: none;
     cursor: pointer;
   }
 
-  .motion-toggle:hover:enabled {
-    background-color: var(--color-card);
+  .motion-switch-track {
+    position: relative;
+    width: 78px;
+    height: 24px;
+    border: 1px solid var(--color-border-control);
+    border-radius: 999px;
+    background-color: transparent;
+    transition: background-color 200ms ease-out;
   }
 
-  .motion-toggle:disabled {
-    border-color: var(--color-border-subtle);
+  .motion-switch[aria-checked='true'] .motion-switch-track {
+    background-color: var(--color-border-subtle);
+  }
+
+  .motion-switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background-color: var(--color-muted);
+    transition: transform 200ms ease-out;
+  }
+
+  .motion-switch[aria-checked='true'] .motion-switch-thumb {
+    transform: translateX(54px);
+    background-color: var(--color-foreground);
+  }
+
+  /* 9b-smooth: the word is two fixed nodes crossfading via opacity (the
+     visibility flip waits for the fade-out, so the outgoing word is never
+     cut early). On keeps the left edge and Off the right — the settled
+     states are identical to the original single-word switch. */
+  .motion-switch-word {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
     color: var(--color-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    transition:
+      opacity 200ms ease-out,
+      visibility 200ms ease-out;
+  }
+
+  .motion-switch-word--on {
+    left: 8px;
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .motion-switch-word--off {
+    right: 8px;
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .motion-switch[aria-checked='true'] .motion-switch-word--on {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .motion-switch[aria-checked='true'] .motion-switch-word--off {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .motion-switch:disabled {
     cursor: not-allowed;
   }
 
-  .motion-status {
-    color: var(--color-muted);
+  .motion-switch:disabled .motion-switch-track {
+    border-color: var(--color-border-subtle);
+  }
+
+  .motion-switch:disabled .motion-switch-thumb {
+    background-color: var(--color-border-subtle);
+  }
+
+  .motion-switch:disabled .motion-switch-word {
+    color: var(--color-border-subtle);
+  }
+
+  .motion-caption {
+    color: var(--color-foreground);
     font-size: 0.875rem;
+    font-weight: 600;
   }
 
   #contact {
-    scroll-margin-top: 24px;
+    scroll-margin-top: calc(var(--header-chrome) + 16px);
+  }
+
+  /* Refinement D1 — glass surfaces. One grouped rule: a charcoal tint at
+     0.78 alpha (header text stays ≥ 6:1 over bright content), the hairline
+     top highlight and edge ring as inset shadows (zero layout delta — the
+     existing 1px borders are kept). The backdrop blur+saturate is declared
+     per-surface below so each size can carry the depth it can afford
+     under the constellation cadence gate. Owner "go with A": the two
+     approach panels opted out — they read plain (transparent, no
+     hairline) while keeping the 24px radius. */
+  .site-header,
+  .project-card {
+    border-color: var(--glass-border);
+    background-color: var(--glass-surface);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 0 0 1px var(--glass-border);
+  }
+
+  /* The header keeps the full frost with the saturate pass (small
+     surface — it alone passed the constellation cadence gate); project
+     cards carry the shallow blur(2px) on their carrier below. The frost
+     stays on at all times (no scroll suspension); the approach panels
+     are plain and frost nothing. */
+  .site-header {
+    -webkit-backdrop-filter: blur(12px) saturate(1.4);
+    backdrop-filter: blur(12px) saturate(1.4);
+  }
+
+  /* Cards are themselves reveal-items: their contract blur()
+     animates on the same element that would carry the frost. A backdrop-
+     filter paired with that animated filter on one element stretched
+     frames to 33–50ms through the cascade and starved motion.spec's
+     rAF-sampled reveal recorder (reveals fired; the sampler missed the
+     window). So the frost lives on a ::before carrier — its backdrop never
+     includes the animating subtree. position/isolation preserve the
+     containing block and stacking context backdrop-filter used to create
+     (.project-media-status anchors to the card). The approach panels are
+     plain now — no carrier, no position/isolation needed. */
+  .project-card {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .project-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+
+  /* Refinement D-fix — the two large approach blocks take the generous
+     rounding of the owner's glassmorphism references. Project cards
+     keep their accepted 12px; the header stays square (full-bleed bar
+     pinned to the viewport top). The radius stays on the now-plain
+     panels: invisible without a surface, and it preserves Fix B. */
+  .approach-overview,
+  .approach-workflow {
+    border-radius: 24px;
+  }
+
+  /* No backdrop-filter support: frost is impossible, so the glass
+     surfaces fall back to the opaque card color rather than a flat
+     translucent tint. The plain approach panels are untouched here. */
+  @supports not ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+    .site-header,
+    .project-card {
+      background-color: var(--color-card);
+    }
+  }
+
+  /* Refinement D2 → Revision round 2 (owner Option 2, 2026-12-03): the
+     native themed scrollbar's 8px layout gutter visually cut the full-bleed
+     glass nav bar at the window's right edge — no page content could paint
+     under it, so the bar read as a clip on an otherwise edge-to-edge ring.
+     The native bar is now hidden outright: `scrollbar-width: none` covers
+     the standard property (Firefox + Chromium), `::-webkit-scrollbar {
+     display: none }` covers the classic WebKit bar. The D2 reference look
+     from `themed scrollbar example.png` — an 8px pill with a fully rounded
+     #333537 thumb — is drawn instead by the custom overlay scrollbar
+     (.overlay-scrollbar below): fixed to the window edge, zero layout
+     space, aria-hidden and decorative. The old `@-moz-document url-prefix()
+     scrollbar-color` scope and the ::-webkit-scrollbar width/track/thumb
+     geometry are removed because they all kept a space-taking native bar. */
+  :root {
+    scrollbar-width: none;
+  }
+
+  ::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Custom overlay scrollbar (owner Option 2): a fixed full-height track
+     glued to the window's right edge with a transparent background (the
+     page shows through) and a rounded #333537 thumb matching the removed
+     native bar. JS drives thumb geometry (inline height + translateY,
+     rAF-batched) and the data-visible lifecycle: hidden at rest, shown on
+     scroll, faded out after 800ms idle, collapsed whenever the page cannot
+     scroll. pointer-events: none at rest keeps the faded-out strip
+     click-through (selection passes to the page underneath); it turns on
+     only while data-visible='true' so the thumb can be dragged and the
+     track clicked. The old D2 hover tint stays dropped. Coarse pointers never
+     see it: touch scrolling has its own system affordance. The fade is
+     disabled under reduced motion and the shared pause policy so the
+     feedback still appears, just without interpolation. */
+  .overlay-scrollbar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    z-index: 110;
+    width: 8px;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 200ms ease,
+      visibility 0s linear 200ms;
+  }
+
+  .overlay-scrollbar[data-visible='true'] {
+    opacity: 1;
+    visibility: visible;
+    /* Interactive only while shown, so the faded-out strip never swallows
+       clicks meant for the page underneath. */
+    pointer-events: auto;
+    transition: opacity 200ms ease;
+  }
+
+  .overlay-scrollbar-thumb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 8px;
+    border-radius: 999px;
+    background-color: #333537;
+    will-change: transform;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .overlay-scrollbar-thumb[data-dragging='true'] {
+    cursor: grabbing;
+  }
+
+  @media (pointer: coarse) {
+    .overlay-scrollbar {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .overlay-scrollbar,
+    .overlay-scrollbar[data-visible='true'] {
+      transition: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .overlay-scrollbar,
+  html[data-motion-policy='paused'] .overlay-scrollbar[data-visible='true'] {
+    transition: none;
   }
 }

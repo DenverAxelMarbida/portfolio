@@ -1,19 +1,21 @@
 /**
- * CP6 scroll-reveal timing and decision contract. Owner-approved correction:
- * the reveal mirrors the accepted hero entrance feel — 18px upward movement,
- * opacity 0 → 1.00, 500ms ease-out, triggered near viewport entry, one reveal
- * per section, never replayed.
+ * CP6/CP7 scroll-reveal timing and decision contract. CP7 Reveal
+ * Refinement C: the one-shot reveal rises 24px from a 0.15-opacity /
+ * 12px-blur start over 650ms cubic-bezier(.2, .75, .25, 1), triggered near
+ * viewport entry, one reveal per section, never replayed. Displacement and
+ * duration are decoupled from the hero entrance (a separate contract).
  */
 
-/** Upward displacement of the one-shot reveal, in CSS px (mirrors the hero entrance). */
-export const REVEAL_DISPLACEMENT_PX = 18;
+/** Upward displacement of the one-shot reveal, in CSS px (CP7 Reveal Refinement C; decoupled from the hero entrance's 18px). */
+export const REVEAL_DISPLACEMENT_PX = 24;
 
 /**
- * Reveal duration in ms. CP7 T4 final visual-parity refinement: matched to the
- * owner's approved interactive simulation (520ms, cubic-bezier(.2, .75, .25, 1)).
- * Opacity and transform are the only animated properties.
+ * Reveal duration in ms. CP7 Reveal Refinement C: 650ms,
+ * cubic-bezier(.2, .75, .25, 1). The animation covers opacity, transform
+ * and filter (blur); the blur/opacity start values live in global.css and
+ * are pinned by the e2e keyframe tuples.
  */
-export const REVEAL_DURATION_MS = 520;
+export const REVEAL_DURATION_MS = 650;
 
 /** Stagger delay between consecutive reveal starts, in ms (CP7 T4 final stagger polish: owner-directed 140ms tuning value). */
 export const REVEAL_STAGGER_MS = 140;

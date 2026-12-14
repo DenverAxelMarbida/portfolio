@@ -5,6 +5,7 @@ playwright-report/
 test-results/
 package-lock.json
 .planning/
+.superpowers/
 docs/
 content/media/
 .tmp-*/

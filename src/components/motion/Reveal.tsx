@@ -94,8 +94,8 @@ function queueRevealArrival(target: HTMLElement) {
  * viewport entry — so no content is ever painted in its final state before
  * its reveal begins (CP7 T4 requirement 5). On entry the wave's meaningful
  * content groups (tagged `data-reveal-item` in markup) rise as a staggered
- * cascade — 520ms cubic-bezier(.2, .75, .25, 1), 18px, opacity 0 → 1.00, the
- * owner's approved interactive-simulation reference — and consecutive starts
+ * cascade — 650ms cubic-bezier(.2, .75, .25, 1), 24px, opacity 0.15 → 1.00
+ * with a 12px → 0 blur (CP7 Reveal Refinement C) — and consecutive starts
  * (within a batch and across batches arriving within the bounded coordination
  * window) sit REVEAL_STAGGER_MS apart in DOM order.
  * Every exit path — reduced motion, global pause, hidden tab, deep-jump

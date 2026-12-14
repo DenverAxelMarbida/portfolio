@@ -15,12 +15,13 @@ import {
   isLanyard3dSettled,
   type Vec3,
 } from './components/motion/lanyard3dPhysics';
+import { CARD_KEY_LIGHT_REST } from './components/motion/cardLighting';
 
 /** Matches ProfileCard's wide-layout query: strap roots at the document top. */
 const WIDE_QUERY = '(min-width: 1024px)';
 
 export interface Lanyard3dBridge {
-  /** Freeze rendering (Pause animations). A later settle() snaps to rest. */
+  /** Freeze rendering (switch off). A later settle() snaps to rest. */
   pause(): void;
   /** Resume after pause(). */
   resume(): void;
@@ -59,6 +60,7 @@ export function mountLanyard3d(
     state: createLanyard3dDropState(geometry.config),
     dragging: false,
     target: null,
+    keyLight: { ...CARD_KEY_LIGHT_REST },
     paused: false,
     onFrame: null,
   };
@@ -141,6 +143,9 @@ export function mountLanyard3d(
     hit.style.width = `${rect.width}px`;
     hit.style.height = `${rect.height}px`;
     host.dataset.lanyardPose = pose;
+    // D4: publish the coupled key light so tests can observe the sheen rig
+    // (exact "1.0000,1.0000,2.0000" at rest) without touching WebGL.
+    host.dataset.lanyardKeylight = `${runtime.keyLight.x.toFixed(4)},${runtime.keyLight.y.toFixed(4)},${runtime.keyLight.z.toFixed(4)}`;
 
     if (!runtime.dragging) {
       if (pose === lastPose) stableFrames += 1;

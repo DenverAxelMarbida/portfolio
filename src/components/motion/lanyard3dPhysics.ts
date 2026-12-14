@@ -159,14 +159,6 @@ export interface Lanyard3dState {
   rope: Lanyard3dParticle[];
   /** Card corners: [topLeft, topRight, bottomRight, bottomLeft]. */
   corners: [Lanyard3dParticle, Lanyard3dParticle, Lanyard3dParticle, Lanyard3dParticle];
-  /** Swivel spring and one-shot showcase, advanced only by simulation time. */
-  swivel?: {
-    angle: number;
-    velocity: number;
-    elapsed: number;
-    showcase: boolean;
-    offset: number;
-  };
 }
 
 export interface Lanyard3dStepOptions {
@@ -198,7 +190,6 @@ function copyParticle(particle: Lanyard3dParticle): Lanyard3dParticle {
 
 function copyState(state: Lanyard3dState): Lanyard3dState {
   return {
-    ...(state.swivel ? { swivel: { ...state.swivel } } : {}),
     rope: state.rope.map(copyParticle),
     corners: [
       copyParticle(state.corners[0]),
@@ -236,7 +227,6 @@ export const LANYARD3D_DROP_Y_RATIO = 0.65;
 /** Clip horizontal offset at spawn, fraction of strap length (measured as
  *  0.18 world at the desktop reference strap of 347/388 ≈ 0.894 world). */
 export const LANYARD3D_DROP_X_RATIO = 0.29;
-export const LANYARD3D_DROP_YAW_DEG = 52;
 export const LANYARD3D_DROP_PITCH_DEG = -50;
 
 export function createLanyard3dDropState(config: Lanyard3dConfig): Lanyard3dState {
@@ -264,11 +254,11 @@ export function createLanyard3dDropState(config: Lanyard3dConfig): Lanyard3dStat
     rope.push(particle({ x: ramp * i + amp * shape(i), y: dy * i, z: 0 }));
   }
   const clip = rope[n]!.position;
-  // The card hangs straight below the clip in its spawned yaw/pitch frame.
-  // Orthonormal by construction: `down` is `up` rotated about `right`, so
-  // right·down = 0 exactly — a non-orthogonal spawn would deform the diagonals
-  // and the first constraint pass would snap the card (an artificial impulse).
-  const yaw = (LANYARD3D_DROP_YAW_DEG * Math.PI) / 180;
+  // The card spawns front-facing (yaw 0), foreshortened by pitch and tipped
+  // by roll. Orthonormal by construction: `down` is `up` rotated about
+  // `right`, so right·down = 0 exactly — a non-orthogonal spawn would deform
+  // the diagonals and the first constraint pass would snap the card (an
+  // artificial impulse).
   const pitch = (LANYARD3D_DROP_PITCH_DEG * Math.PI) / 180;
   const roll = (12 * Math.PI) / 180;
   const rolled = (v: Vec3): Vec3 => ({
@@ -276,12 +266,8 @@ export function createLanyard3dDropState(config: Lanyard3dConfig): Lanyard3dStat
     y: v.x * Math.sin(roll) + v.y * Math.cos(roll),
     z: v.z,
   });
-  const right = rolled({ x: Math.cos(yaw), y: 0, z: Math.sin(yaw) });
-  const down = rolled({
-    x: -Math.sin(yaw) * Math.sin(pitch),
-    y: -Math.cos(pitch),
-    z: Math.cos(yaw) * Math.sin(pitch),
-  });
+  const right = rolled({ x: 1, y: 0, z: 0 });
+  const down = rolled({ x: 0, y: -Math.cos(pitch), z: Math.sin(pitch) });
   const halfWidth = config.cardWidth / 2;
   const offset = (base: Vec3, axis: Vec3, scale: number): Vec3 => ({
     x: base.x + axis.x * scale,
@@ -292,13 +278,6 @@ export function createLanyard3dDropState(config: Lanyard3dConfig): Lanyard3dStat
   const topRight = offset(clip, right, halfWidth);
   return {
     rope,
-    swivel: {
-      angle: Math.atan2(right.z, right.x),
-      velocity: 0,
-      elapsed: 0,
-      showcase: true,
-      offset: 0,
-    },
     corners: [
       particle(topLeft),
       particle(topRight),
@@ -306,50 +285,6 @@ export function createLanyard3dDropState(config: Lanyard3dConfig): Lanyard3dStat
       particle(offset(topLeft, down, config.cardHeight)),
     ],
   };
-}
-
-function stepSwivel(state: Lanyard3dState, dragging: boolean): void {
-  const swivel = state.swivel;
-  if (!swivel) return;
-  const dt = LANYARD3D_SUBSTEP_SECONDS;
-  if (dragging && swivel.showcase) {
-    // Keep the current orientation when grabbed, then let the spring unwind.
-    swivel.angle += swivel.offset;
-    swivel.offset = 0;
-    swivel.showcase = false;
-  }
-  swivel.elapsed += dt;
-  swivel.velocity += (-64 * swivel.angle - 3.4 * swivel.velocity) * dt;
-  swivel.angle += swivel.velocity * dt;
-  const ease = (t: number) => {
-    const x = Math.min(1, Math.max(0, t));
-    return x * x * x * (10 + x * (-15 + 6 * x));
-  };
-  swivel.offset = swivel.showcase
-    ? Math.PI * (ease((swivel.elapsed - 2.4) / 0.18) - ease((swivel.elapsed - 3.4) / 0.18))
-    : 0;
-  const right = lanyard3dCardFrame(state).right;
-  const delta = swivel.angle + swivel.offset - Math.atan2(right.z, right.x);
-  const cos = Math.cos(delta);
-  const sin = Math.sin(delta);
-  const clip = state.rope[LANYARD3D_SEGMENT_COUNT]!;
-  // Rotate both Verlet histories about the swivel. This adds torsion without
-  // manufacturing linear release velocity or moving the attachment point.
-  for (const corner of state.corners) {
-    for (const key of ['position', 'previous'] as const) {
-      const pivot = clip[key];
-      const x = corner[key].x - pivot.x;
-      const z = corner[key].z - pivot.z;
-      corner[key].x = pivot.x + cos * x - sin * z;
-      corner[key].z = pivot.z + sin * x + cos * z;
-    }
-  }
-  if (
-    (!swivel.showcase || swivel.elapsed > 3.8) &&
-    Math.abs(swivel.angle) < 0.002 &&
-    Math.abs(swivel.velocity) < 0.015
-  )
-    delete state.swivel;
 }
 
 /** Keeps a drag target inside the sector the strap and camera can serve. */
@@ -409,7 +344,7 @@ function solveConstraints(state: Lanyard3dState, config: Lanyard3dConfig): void 
   const clip = state.rope[LANYARD3D_SEGMENT_COUNT]!;
   const halfWidth = config.cardWidth / 2;
   const diagonal = Math.hypot(config.cardWidth, config.cardHeight);
-  const iterations = config.ropeIterations * (state.swivel?.showcase ? 2 : 1);
+  const iterations = config.ropeIterations;
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     // Alternating sweep directions: a single direction diffuses corrections
     // slowly down the loaded chain (the residual sag is a fixed point of the
@@ -455,12 +390,9 @@ function stepSubstep(
 ): Lanyard3dState {
   const next = copyState(state);
   const damp = Math.exp(-config.damping * LANYARD3D_SUBSTEP_SECONDS);
-  // Match the reference's ~0.8s pendulum period across different strap/card
-  // ratios. Direct manipulation keeps its established release tuning.
-  const gravity =
-    next.swivel?.showcase && !dragging
-      ? 64 * (config.strapLength + config.cardHeight / 2)
-      : config.gravity;
+  // Refinement D: one gravity for every phase. The showcase boost is gone,
+  // so the drop, the swing and the drag release all share the config tuning.
+  const gravity = config.gravity;
   const gravityStep = gravity * LANYARD3D_SUBSTEP_SECONDS * LANYARD3D_SUBSTEP_SECONDS;
   const maxDisplacement = config.maxSpeed * LANYARD3D_SUBSTEP_SECONDS;
 
@@ -532,7 +464,6 @@ function stepSubstep(
   // gentle shared corrections in the solver only contribute their own (tiny)
   // momentum.
   solveConstraints(next, config);
-  stepSwivel(next, dragging);
 
   // The anchor is pinned: constraints never move it.
   next.rope[0]!.position = { x: 0, y: 0, z: 0 };
@@ -628,7 +559,6 @@ function cardTiltDeg(state: Lanyard3dState): number {
  * bounded static sag (see restDistance) and marks the moment the residual
  * motion is small enough to hand over to the continuous settle blend. */
 function isLanyard3dSettleCandidate(state: Lanyard3dState, config: Lanyard3dConfig): boolean {
-  if (state.swivel) return false;
   for (let i = 1; i <= LANYARD3D_SEGMENT_COUNT; i += 1) {
     if (speedOf(state.rope[i]!) >= config.restSpeed) return false;
   }
@@ -649,7 +579,6 @@ function isLanyard3dSettleCandidate(state: Lanyard3dState, config: Lanyard3dConf
  * exact rest pose here is an invisible step, never a visible snap. The
  * continuous settle blend drives the state across this threshold. */
 export function isLanyard3dSettled(state: Lanyard3dState, config: Lanyard3dConfig): boolean {
-  if (state.swivel) return false;
   for (let i = 1; i <= LANYARD3D_SEGMENT_COUNT; i += 1) {
     if (speedOf(state.rope[i]!) >= config.restSnapSpeed) return false;
   }

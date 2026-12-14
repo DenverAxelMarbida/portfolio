@@ -17,10 +17,10 @@ import { expect, test, type Page } from '@playwright/test';
  */
 
 const ORIGIN = 'http://127.0.0.1:4173';
-const PAUSE_BUTTON = /Pause animations|Resume animations|Reduced motion on/;
+const MOTION_SWITCH = 'Animation toggle';
 
 async function waitForHydration(page: Page) {
-  await expect(page.getByRole('button', { name: PAUSE_BUTTON })).toBeVisible();
+  await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeVisible();
 }
 
 /** Reader-pace scroll: a glance with pauses, like a person reading. */
@@ -63,7 +63,7 @@ async function armRevealAnimationRecorder(page: Page) {
       if (wave.closest('.site-footer')) {
         // One contact wave with three cascade items: the animationstart
         // target is the item itself, so the key comes from the target.
-        if (target.matches('.footer-links')) return 'contact-content';
+        if (target.matches('.footer-meta')) return 'contact-content';
         if (target.matches('.footer-motion')) return 'contact-motion';
         return 'contact-heading';
       }
@@ -92,12 +92,11 @@ async function armRevealAnimationRecorder(page: Page) {
 
 async function readRevealStarts(page: Page) {
   return page.evaluate(() => {
-    const starts =
-      (window as unknown as Record<string, unknown>).__revealStarts as Array<{
-        key: string;
-        t: number;
-        delay: number;
-      }>;
+    const starts = (window as unknown as Record<string, unknown>).__revealStarts as Array<{
+      key: string;
+      t: number;
+      delay: number;
+    }>;
     return starts ?? [];
   });
 }
@@ -141,11 +140,10 @@ async function armFrameSampler(page: Page) {
 async function readPendingPaintViolations(page: Page) {
   return page.evaluate(() => {
     const vh = window.innerHeight;
-    const frames =
-      (window as unknown as Record<string, unknown>).__revealFrames as Array<{
-        y: number;
-        waves: Array<{ state: string | null; top: number; opacity: number | null }>;
-      }>;
+    const frames = (window as unknown as Record<string, unknown>).__revealFrames as Array<{
+      y: number;
+      waves: Array<{ state: string | null; top: number; opacity: number | null }>;
+    }>;
     return frames.flatMap((frame) =>
       frame.waves
         .filter(
@@ -193,10 +191,7 @@ test.describe('progressive block reveals (CP7 T4 final refinement)', () => {
     expect(heading, 'heading reveals before the introduction').toBeLessThan(intro);
     // Same grid row, same viewport-entry batch: the two waves start
     // consecutive stagger slots apart (~140ms, CP7 T4 final stagger polish).
-    expect(
-      capabilities - heading,
-      'same-row entry, one stagger step',
-    ).toBeGreaterThanOrEqual(80);
+    expect(capabilities - heading, 'same-row entry, one stagger step').toBeGreaterThanOrEqual(80);
     expect(capabilities - heading, 'same-row stagger stays subtle').toBeLessThanOrEqual(300);
     expect(intro, 'workflow heading reveals after the first row').toBeLessThan(workflowHeading);
   });
@@ -216,26 +211,16 @@ test.describe('progressive block reveals (CP7 T4 final refinement)', () => {
     const starts = await readRevealStarts(page);
     const steps = [0, 1, 2, 3, 4, 5].map((index) => firstStart(starts, `workflow-step:${index}`));
     for (let index = 0; index < steps.length; index += 1) {
-      expect(
-        steps[index]!,
-        `workflow step ${index} revealed on its own entry`,
-      ).toBeLessThan(Number.POSITIVE_INFINITY);
+      expect(steps[index]!, `workflow step ${index} revealed on its own entry`).toBeLessThan(
+        Number.POSITIVE_INFINITY,
+      );
     }
     // Desktop 2-column list: each row pair arrives in one viewport-entry
     // batch and staggers left-to-right (~140ms, CP7 T4 final stagger
     // polish); rows stay in order.
-    expect(
-      steps[1]! - steps[0]!,
-      'steps row 1 staggers left-to-right',
-    ).toBeGreaterThanOrEqual(80);
-    expect(
-      steps[3]! - steps[2]!,
-      'steps row 2 staggers left-to-right',
-    ).toBeGreaterThanOrEqual(80);
-    expect(
-      steps[5]! - steps[4]!,
-      'steps row 3 staggers left-to-right',
-    ).toBeGreaterThanOrEqual(80);
+    expect(steps[1]! - steps[0]!, 'steps row 1 staggers left-to-right').toBeGreaterThanOrEqual(80);
+    expect(steps[3]! - steps[2]!, 'steps row 2 staggers left-to-right').toBeGreaterThanOrEqual(80);
+    expect(steps[5]! - steps[4]!, 'steps row 3 staggers left-to-right').toBeGreaterThanOrEqual(80);
     expect(steps[1]! - steps[0]!, 'row stagger stays subtle').toBeLessThanOrEqual(300);
     expect(steps[3]! - steps[2]!, 'row stagger stays subtle').toBeLessThanOrEqual(300);
     expect(steps[5]! - steps[4]!, 'row stagger stays subtle').toBeLessThanOrEqual(300);
@@ -268,9 +253,10 @@ test.describe('progressive block reveals (CP7 T4 final refinement)', () => {
     // flash.
     expect(heading, 'heading leads the contact cascade').toBeLessThan(content);
     expect(content, 'links column follows the heading').toBeLessThan(motion);
-    expect(content - heading, 'one cadence step between heading and content').toBeGreaterThanOrEqual(
-      50,
-    );
+    expect(
+      content - heading,
+      'one cadence step between heading and content',
+    ).toBeGreaterThanOrEqual(50);
     expect(motion - content, 'one cadence step between content and motion').toBeGreaterThanOrEqual(
       50,
     );
@@ -340,9 +326,10 @@ test.describe('progressive block reveals (CP7 T4 final refinement)', () => {
     await page.waitForTimeout(800);
 
     const violations = await readPendingPaintViolations(page);
-    expect(violations, `pending waves painted on screen (mobile): ${JSON.stringify(violations.slice(0, 8))}`).toEqual(
-      [],
-    );
+    expect(
+      violations,
+      `pending waves painted on screen (mobile): ${JSON.stringify(violations.slice(0, 8))}`,
+    ).toEqual([]);
 
     const starts = await readRevealStarts(page);
     // Each stacked project card on its own entry, in order.
@@ -361,7 +348,10 @@ test.describe('progressive block reveals (CP7 T4 final refinement)', () => {
       ).toBeLessThan(steps[index]!);
     }
     // Solo stacked arrivals gain no cascade delay.
-    for (const key of [...['card:0', 'card:1', 'card:2', 'card:3'], ...[0, 1, 2, 3, 4, 5].map((index) => `workflow-step:${index}`)]) {
+    for (const key of [
+      ...['card:0', 'card:1', 'card:2', 'card:3'],
+      ...[0, 1, 2, 3, 4, 5].map((index) => `workflow-step:${index}`),
+    ]) {
       const entry = starts.find((start) => start.key === key);
       expect(entry?.delay ?? -1, `${key} delay on mobile arrival`).toBeLessThan(200);
     }

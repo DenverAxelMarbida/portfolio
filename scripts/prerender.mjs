@@ -5,6 +5,7 @@ import { build, createServer, preview } from 'vite';
 import { createDocument } from './html.mjs';
 import { developmentPages, staticPreview } from './serve.mjs';
 import { generatePublicContent } from './content/generate.ts';
+import { generateStackIcons } from './generate-stack-icons.ts';
 import { cleanOutput } from './content/files.ts';
 import { checkPublicArtifacts } from './check-public-artifacts.ts';
 import { enforceBundleBudget } from './check-bundle-budget.ts';
@@ -110,6 +111,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       try {
         await cleanOutput(dist);
         await generatePublicContent();
+        await generateStackIcons();
         await buildPublicSite();
         await checkPublicArtifacts();
       } catch (error) {
@@ -124,6 +126,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     }
     case 'dev': {
       await generatePublicContent();
+      await generateStackIcons();
       const server = await createServer({ root, configFile, plugins: [developmentPages()] });
       await server.listen();
       server.printUrls();

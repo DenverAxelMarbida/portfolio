@@ -3,9 +3,10 @@ import { expect, test, type Page } from '@playwright/test';
 /**
  * CP7 T4 final visual-parity refinement — regression tests for the
  * owner-reported diffs vs the approved interactive simulation:
- * consecutive starts ~140ms apart, 520ms cubic-bezier(.2, .75, .25, 1)
- * fade/18px rise, smooth overlapping animations, and adjacent-frame
- * arrivals continuing the cascade instead of starting simultaneously.
+ * consecutive starts ~140ms apart, 650ms cubic-bezier(.2, .75, .25, 1)
+ * fade/blur(12px)/24px rise (CP7 Reveal Refinement C retarget), smooth
+ * overlapping animations, and adjacent-frame arrivals continuing the
+ * cascade instead of starting simultaneously.
  *
  * Assertions run on recorded `section-reveal-rise` animationstart events
  * (their timestamps already include the effective delay), on computed
@@ -27,7 +28,7 @@ interface RevealStart {
 }
 
 async function waitForHydration(page: Page) {
-  await expect(page.getByRole('button', { name: /Pause animations|Resume animations/ })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Animation toggle' })).toBeVisible();
 }
 
 /** Records every section-reveal-rise animationstart with a wave key + delay. */
@@ -49,7 +50,7 @@ async function armRevealStartRecorder(page: Page) {
       if (wave.querySelector('.approach-capabilities')) return 'approach-capabilities';
       if (wave.querySelector('#workflow-heading')) return 'workflow-heading';
       if (wave.closest('.site-footer')) {
-        if (target.matches('.footer-links')) return 'contact-content';
+        if (target.matches('.footer-meta')) return 'contact-content';
         if (target.matches('.footer-motion')) return 'contact-motion';
         return 'contact-heading';
       }
@@ -78,8 +79,8 @@ async function armRevealStartRecorder(page: Page) {
 
 /**
  * Per-frame sampler: every reveal wave's state and first item's computed
- * opacity, so "held invisible until the animation begins" is asserted from
- * what the browser actually drew, frame by frame.
+ * opacity, so "held at the start state until the animation begins" is
+ * asserted from what the browser actually drew, frame by frame.
  */
 async function armFrameSampler(page: Page) {
   await page.evaluate(() => {
@@ -121,9 +122,7 @@ async function armFrameSampler(page: Page) {
 }
 
 const readStarts = (page: Page) =>
-  page.evaluate(
-    () => (window as unknown as { staggerStarts?: RevealStart[] }).staggerStarts ?? [],
-  );
+  page.evaluate(() => (window as unknown as { staggerStarts?: RevealStart[] }).staggerStarts ?? []);
 
 test('same-batch blocks stagger ~140ms apart, left-to-right, heading first (desktop Projects)', async ({
   page,
@@ -164,7 +163,7 @@ test('same-batch blocks stagger ~140ms apart, left-to-right, heading first (desk
   );
 });
 
-test('delayed blocks stay invisible until their animation begins (entry visibility)', async ({
+test('delayed blocks hold at the reveal start state until their animation begins (entry visibility)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -179,27 +178,37 @@ test('delayed blocks stay invisible until their animation begins (entry visibili
 
   const frames = await page.evaluate(
     () =>
-      (window as unknown as { staggerFrames?: Array<{ waves: Array<{ key: string; state: string | null; opacity: number | null }> }> })
-        .staggerFrames ?? [],
+      (
+        window as unknown as {
+          staggerFrames?: Array<{
+            waves: Array<{ key: string; state: string | null; opacity: number | null }>;
+          }>;
+        }
+      ).staggerFrames ?? [],
   );
 
   // Requirement 6: a pending block never paints final-state content, and a
-  // block inside its slot delay stays at opacity 0 (backwards fill) — the
-  // 280ms second card must have frames where it is 'playing' but still
-  // invisible, proving the hold was real and not a painted flash.
-  const invisibleHolds = (key: string) =>
+  // block inside its slot delay holds at the reveal's start state — opacity
+  // 0.15 / 12px blur under Refinement C (backwards fill) — the 280ms second
+  // card must have frames where it is 'playing' but still held at the start
+  // state, proving the hold was real and not a painted flash.
+  const startStateHolds = (key: string) =>
     frames.flatMap((frame) =>
       frame.waves.filter(
-        (wave) => wave.key === key && wave.state === 'playing' && wave.opacity !== null && wave.opacity <= 0.01,
+        (wave) =>
+          wave.key === key &&
+          wave.state === 'playing' &&
+          wave.opacity !== null &&
+          wave.opacity <= 0.2,
       ),
     );
   expect(
-    invisibleHolds('card:0').length,
-    'first card held invisible through its 140ms delay',
+    startStateHolds('card:0').length,
+    'first card holds the 0.15 start state through its 140ms delay',
   ).toBeGreaterThanOrEqual(2);
   expect(
-    invisibleHolds('card:1').length,
-    'second card held invisible through its 280ms delay',
+    startStateHolds('card:1').length,
+    'second card holds the 0.15 start state through its 280ms delay',
   ).toBeGreaterThanOrEqual(2);
 
   // No frame ever painted a pending wave's content.
@@ -246,7 +255,13 @@ test('independent arrivals never inherit a stale accumulated delay (bounded coor
 
   const starts = await readStarts(page);
   const windowBound = 200 + 25; // window + frame jitter absorbed
-  for (const key of ['projects-heading', 'approach-heading', 'approach-intro', 'workflow-heading', 'contact-heading']) {
+  for (const key of [
+    'projects-heading',
+    'approach-heading',
+    'approach-intro',
+    'workflow-heading',
+    'contact-heading',
+  ]) {
     const entry = starts.find((start) => start.key === key);
     expect(entry, `${key} started`).toBeDefined();
     expect(
@@ -256,7 +271,7 @@ test('independent arrivals never inherit a stale accumulated delay (bounded coor
   }
 });
 
-test('reveal animation matches the approved simulation: 520ms cubic-bezier, overlapping fade/rise (desktop)', async ({
+test('reveal animation matches the approved refinement contract: 650ms cubic-bezier, overlapping fade/blur/rise (desktop)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -265,15 +280,13 @@ test('reveal animation matches the approved simulation: 520ms cubic-bezier, over
   await page.waitForTimeout(1200);
 
   // Co-batch the projects heading and row 1 (delays 0/140/280ms), then
-  // sample while the cascade is still running: the heading finishes ~520ms
+  // sample while the cascade is still running: the heading finishes ~650ms
   // after its start, so at ~280ms at least one item is mid-flight and the
   // delayed cards are still rising — smooth overlap, not back-to-back waits.
   await page.mouse.wheel(0, 240);
   await page.waitForTimeout(280);
   const mid = await page.evaluate(() => {
-    const items = [
-      ...document.querySelectorAll('[data-reveal="playing"] [data-reveal-item]'),
-    ];
+    const items = [...document.querySelectorAll('[data-reveal="playing"] [data-reveal-item]')];
     return items.map((item) => {
       const style = getComputedStyle(item);
       const animation = item
@@ -286,7 +299,7 @@ test('reveal animation matches the approved simulation: 520ms cubic-bezier, over
         opacity: Number(style.opacity),
         transform: style.transform,
         progress:
-          animation === undefined ? null : animation.effect?.getComputedTiming().progress ?? null,
+          animation === undefined ? null : (animation.effect?.getComputedTiming().progress ?? null),
       };
     });
   });
@@ -297,7 +310,7 @@ test('reveal animation matches the approved simulation: 520ms cubic-bezier, over
   // animations in Chromium; the computed animation-timing-function is
   // authoritative.
   for (const sample of mid) {
-    expect(sample.duration, 'simulation duration parity (520ms)').toBe('0.52s');
+    expect(sample.duration, 'refinement C duration parity (650ms)').toBe('0.65s');
     expect(
       sample.timing.replace(/\s+/g, ''),
       'simulation easing parity cubic-bezier(.2, .75, .25, 1)',
@@ -307,21 +320,19 @@ test('reveal animation matches the approved simulation: 520ms cubic-bezier, over
 
   // Early/mid overlap: at least one animation is strictly mid-flight.
   const midFlight = mid.filter(
-    (sample) =>
-      sample.progress !== null &&
-      sample.progress > 0.05 &&
-      sample.progress < 0.95,
+    (sample) => sample.progress !== null && sample.progress > 0.05 && sample.progress < 0.95,
   );
   expect(midFlight.length, 'an animation was captured mid-flight').toBeGreaterThanOrEqual(1);
-  // The fade is real: mid-flight opacity sits strictly between the endpoints.
+  // The fade is real: mid-flight opacity sits strictly between the endpoints
+  // (Refinement C starts at 0.15, so mid-flight is always above it).
   expect(
     midFlight.some((sample) => sample.opacity > 0.05 && sample.opacity < 0.95),
-    'opacity 0 → 1 sampled mid-flight',
+    'opacity 0.15 → 1 sampled mid-flight',
   ).toBe(true);
-  // The 18px upward rise is real: mid-flight transform is not yet identity.
+  // The 24px upward rise is real: mid-flight transform is not yet identity.
   expect(
     midFlight.some((sample) => !sample.transform.includes('matrix(1, 0, 0, 1, 0, 0)')),
-    'translateY(18px) → 0 sampled mid-flight',
+    'translateY(24px) → 0 sampled mid-flight',
   ).toBe(true);
 
   // Completed state of the waves that actually revealed this batch (the
@@ -388,9 +399,7 @@ test('adjacent-frame arrivals continue the cascade instead of starting simultane
   // if the batch arrived past the stale next-free slot — a fresh start no
   // later than the window cap. Either way never simultaneous.
   const gap = intro.t - capabilities.t;
-  expect(gap, 'adjacent-frame batch continues the cascade').toBeGreaterThanOrEqual(
-    STAGGER_MIN_MS,
-  );
+  expect(gap, 'adjacent-frame batch continues the cascade').toBeGreaterThanOrEqual(STAGGER_MIN_MS);
   expect(gap, 'coordination window keeps the join bounded and subtle').toBeLessThanOrEqual(520);
   expect(capabilities.t - heading.t, 'heading leads its row by one cadence step').toBeLessThan(400);
 });

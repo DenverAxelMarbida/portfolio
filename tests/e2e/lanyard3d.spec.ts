@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
  * simulated pose for deterministic assertions.
  */
 
-const PAUSE_BUTTON = /Pause animations|Resume animations|Reduced motion on/;
+const MOTION_SWITCH = 'Animation toggle';
 
 declare global {
   interface Window {
@@ -35,15 +35,12 @@ async function installPoseRecorder(page: Page) {
 }
 
 async function waitForHydration(page: Page) {
-  await expect(page.getByRole('button', { name: PAUSE_BUTTON })).toBeVisible();
+  await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeVisible();
 }
 
 /** Waits for the 3D mode decision, canvas mount, and entrance settle. */
 async function waitFor3dReady(page: Page) {
-  await expect(page.locator('.profile-card-shell')).toHaveAttribute(
-    'data-profile-card-mode',
-    '3d',
-  );
+  await expect(page.locator('.profile-card-shell')).toHaveAttribute('data-profile-card-mode', '3d');
   await expect(page.locator('.profile-card-lanyard3d canvas')).toHaveCount(1);
   // The attribute is `null` until the lazy chunk paints its first pose, so the
   // poll must assert truthiness — `not.toBe('')` would pass on `null` and race
@@ -66,9 +63,7 @@ test.describe('mode decision', () => {
     await expect(page.locator('.profile-card')).toHaveCSS('visibility', 'hidden');
     await expect(page.locator('.profile-card .sr-only')).toHaveCount(0);
     await expect(page.locator('.profile-card-shell .sr-only')).toBeVisible();
-    expect(
-      errors.filter((message) => /hydrat|did not match|webgl/i.test(message)),
-    ).toEqual([]);
+    expect(errors.filter((message) => /hydrat|did not match|webgl/i.test(message))).toEqual([]);
   });
 
   test('forced dom mode keeps the DOM card visible and mounts no canvas', async ({ page }) => {
@@ -196,30 +191,36 @@ test.describe('drag and pause', () => {
     // Pause in place (the control sits at the document bottom; clicking would
     // scroll it into view and disturb the drag geometry). Pausing stops the
     // loop and settles the presentation back to the exact rest pose.
-    const pauseButton = page.getByRole('button', { name: 'Pause animations' });
-    await pauseButton.evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
+    const motionSwitch = page.getByRole('switch', { name: MOTION_SWITCH });
+    await motionSwitch.evaluate((element) =>
+      (element as HTMLElement).focus({ preventScroll: true }),
+    );
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Resume animations' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toHaveAttribute(
+      'aria-checked',
+      'false',
     );
     await expect(shell).toHaveAttribute('data-profile-phase', 'static');
     expect(await host.getAttribute('data-lanyard-pose')).toBe(restPose);
 
     // While paused, pointer movement must not step the simulation.
     for (let step = 0; step < 3; step += 1) {
-      await page.mouse.move(hitBox.x + hitBox.width / 2 + 60, hitBox.y + hitBox.height / 2 + step * 12);
+      await page.mouse.move(
+        hitBox.x + hitBox.width / 2 + 60,
+        hitBox.y + hitBox.height / 2 + step * 12,
+      );
       await page.waitForTimeout(150);
       expect(await host.getAttribute('data-lanyard-pose')).toBe(restPose);
     }
 
     // Resume releases the simulation; a fresh drag moves the pose again.
-    const resumeButton = page.getByRole('button', { name: 'Resume animations' });
-    await resumeButton.evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
+    await motionSwitch.evaluate((element) =>
+      (element as HTMLElement).focus({ preventScroll: true }),
+    );
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Pause animations' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
+    await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toHaveAttribute(
+      'aria-checked',
+      'true',
     );
 
     await page.mouse.down();
@@ -230,6 +231,36 @@ test.describe('drag and pause', () => {
       .poll(() => host.getAttribute('data-lanyard-pose'), { timeout: 5_000 })
       .not.toBe(restPose);
     await page.mouse.up();
+  });
+
+  test('D4: the key light rests exact, follows the drag, and returns', async ({ page }) => {
+    await page.goto('/?lanyard=3d');
+    await waitForHydration(page);
+    await waitFor3dReady(page);
+    const shell = page.locator('.profile-card-shell');
+    await expect(shell).toHaveAttribute('data-profile-phase', 'idle', { timeout: 30_000 });
+    const host = page.locator('.profile-card-lanyard3d');
+    const REST_LIGHT = '1.0000,1.0000,2.0000';
+    // At rest the key light is pinned to its exact rig position — the
+    // resting look is byte-identical to the approved fixture.
+    await expect(host).toHaveAttribute('data-lanyard-keylight', REST_LIGHT);
+
+    // Dragging couples the light to the pointer so the sheen travels with
+    // the card under the finger.
+    const hit = page.locator('.profile-card-3d-hit');
+    const box = (await hit.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 - 40, {
+      steps: 10,
+    });
+    await expect.poll(() => host.getAttribute('data-lanyard-keylight')).not.toBe(REST_LIGHT);
+
+    // Releasing eases the light back to the exact rest snap.
+    await page.mouse.up();
+    await expect
+      .poll(() => host.getAttribute('data-lanyard-keylight'), { timeout: 15_000 })
+      .toBe(REST_LIGHT);
   });
 });
 
@@ -263,12 +294,10 @@ test.describe('drag and release transitions (CP7 correction)', () => {
     const steps = 14;
     for (let orbit = 0; orbit < orbitCount; orbit += 1) {
       for (let step = 0; step <= steps; step += 1) {
-        const angle = (((orbit * steps + step) / (2 * steps)) * 2 * Math.PI) - Math.PI / 2;
-        await page.mouse.move(
-          cx + radiusPx * Math.cos(angle),
-          cy + radiusPx * Math.sin(angle),
-          { steps: 1 },
-        );
+        const angle = ((orbit * steps + step) / (2 * steps)) * 2 * Math.PI - Math.PI / 2;
+        await page.mouse.move(cx + radiusPx * Math.cos(angle), cy + radiusPx * Math.sin(angle), {
+          steps: 1,
+        });
       }
     }
     await page.mouse.up();
@@ -373,11 +402,9 @@ test.describe('drag and release transitions (CP7 correction)', () => {
     expect(settled.finalTilt).toBeLessThan(2);
 
     // The drag state clears and the pose returns to the rest pose.
-    await expect(page.locator('.profile-card-shell')).toHaveAttribute(
-      'data-profile-drag',
-      'idle',
-      { timeout: 10_000 },
-    );
+    await expect(page.locator('.profile-card-shell')).toHaveAttribute('data-profile-drag', 'idle', {
+      timeout: 10_000,
+    });
     await expect
       .poll(() => host.getAttribute('data-lanyard-pose'), { timeout: 15_000 })
       .toBe(restPose);

@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { ProjectSchema, ProfileSchema, PublicManifestSchema } from './schema.ts';
 import type { Project, Profile, PublicManifest, PublicProject } from './schema.ts';
 import { cleanOutput, containedFile, readImage, workspaceRoot } from './files.ts';
+import { generateStackIcons } from '../generate-stack-icons.ts';
 
 const suppliedProfile: Profile = {
   name: 'Denver Axel Marbida',
@@ -179,6 +180,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       console.log(`Validated ${content.projects.length} project record(s).`);
     } else if (process.argv[2] === 'generate') {
       const manifest = await generatePublicContent();
+      await generateStackIcons();
       console.log(`Generated ${manifest.projects.length} published project(s).`);
     } else throw new Error('Usage: node scripts/content/generate.ts check|generate');
   } catch (error) {

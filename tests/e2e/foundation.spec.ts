@@ -40,12 +40,14 @@ test('tracer identity and native GitHub navigation work without JavaScript', asy
     await expect(page.getByText('Agentic Full-Stack Software Developer').first()).toBeVisible();
     const link = page.getByRole('link', { name: 'View GitHub' });
     await expect(link).toHaveAttribute('href', 'https://github.com/DenverAxelMarbida');
-    // Fulfil only the external destination; navigation still uses the real native link.
-    await page.route('https://github.com/DenverAxelMarbida', (route) =>
+    await expect(link).toHaveAttribute('target', '_blank');
+    // Fulfil only the external destination; the popup performs the real native navigation.
+    await context.route('https://github.com/DenverAxelMarbida', (route) =>
       route.fulfill({ contentType: 'text/html', body: '<title>External test destination</title>' }),
     );
-    await link.click();
-    await expect(page).toHaveURL('https://github.com/DenverAxelMarbida');
+    const [popup] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+    await expect(popup).toHaveURL('https://github.com/DenverAxelMarbida');
+    await expect(popup).toHaveTitle('External test destination');
   } finally {
     await context.close();
   }

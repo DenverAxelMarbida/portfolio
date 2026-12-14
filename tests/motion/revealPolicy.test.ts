@@ -19,13 +19,18 @@ import {
 } from '../../src/components/motion/revealPolicy';
 
 describe('reveal policy constants', () => {
-  test('matches the owner-approved interactive simulation (CP7 T4 final visual parity)', () => {
-    expect(REVEAL_DISPLACEMENT_PX).toBe(18);
-    // 520ms is the simulation's duration; the reveal system deliberately
-    // retuned from the hero entrance's 500ms — the two systems are separate
-    // contracts and no longer share a duration constant.
-    expect(REVEAL_DURATION_MS).toBe(520);
-    expect(REVEAL_DISPLACEMENT_PX).toBe(HERO_ENTRANCE_DISPLACEMENT_PX);
+  test('matches the owner-approved reveal refinement contract (CP7 Reveal Refinement C)', () => {
+    // Refinement C retargets the T4 reveal: a 24px rise from a 0.15-opacity /
+    // 12px-blur start over 650ms (blur/opacity live in global.css and are
+    // pinned by the e2e keyframe tuples).
+    expect(REVEAL_DISPLACEMENT_PX).toBe(24);
+    // 650ms is Refinement C's duration; the reveal system stays decoupled
+    // from the hero entrance's 500ms — the two systems are separate
+    // contracts and share no duration constant.
+    expect(REVEAL_DURATION_MS).toBe(650);
+    // Refinement C also decouples the displacement: the reveal's 24px no
+    // longer tracks the hero entrance's 18px rise.
+    expect(REVEAL_DISPLACEMENT_PX).not.toBe(HERO_ENTRANCE_DISPLACEMENT_PX);
     expect(REVEAL_DURATION_MS).not.toBe(HERO_ENTRANCE_DURATION_MS);
   });
 

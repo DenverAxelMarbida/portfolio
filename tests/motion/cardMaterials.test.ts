@@ -11,7 +11,10 @@ import {
  * metal — graphite side walls with enough metalness (≥ 0.3) for specular
  * light to travel across them during yaw, a matching graphite reverse, and a
  * dielectric front so the photo texture keeps its full diffuse albedo.
- * Roughness stays ≥ 0.65 everywhere: satin, never gloss or chrome.
+ * Refinement D: the front face is the portrait the camera sees throughout
+ * the front-facing entrance, so it carries a stronger sheen (roughness
+ * 0.55) for the key-light highlight. The reverse and the side walls stay
+ * satin at roughness ≥ 0.65 — never gloss or chrome.
  */
 describe('card materials (Gray Shine: graphite satin metal)', () => {
   test('six materials in boxGeometry face order: +x, −x, +y, −y (sides), +z (front), −z (back)', () => {
@@ -34,7 +37,7 @@ describe('card materials (Gray Shine: graphite satin metal)', () => {
     const front = materials[4] as THREE.MeshStandardMaterial;
     expect(front.map).toBe(texture);
     expect(front.alphaTest).toBeCloseTo(0.5, 5);
-    expect(front.roughness).toBeCloseTo(0.8, 5);
+    expect(front.roughness).toBeCloseTo(0.55, 5);
     expect(front.metalness).toBe(0);
 
     // Reverse: graphite satin — matching finish, no texture, no branding.

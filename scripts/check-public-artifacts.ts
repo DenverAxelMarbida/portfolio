@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { loadEnv } from 'vite';
 import { containedFile, workspaceRoot } from './content/files.ts';
 import { mediaReferences, publicManifest, validateContent } from './content/generate.ts';
 
@@ -46,6 +47,11 @@ async function comparePublicOnlyBuild(manifestText: string, output: string[]) {
     );
     await mkdir(join(reference, '.generated'), { recursive: true });
     await writeFile(join(reference, '.generated/public-content.json'), manifestText);
+    // Generated icon module (node_modules-derived, no author data) is supplied like public-content.json.
+    await cp(
+      join(workspaceRoot, '.generated/stack-icons.ts'),
+      join(reference, '.generated/stack-icons.ts'),
+    );
     await cp(join(workspaceRoot, '.generated/media'), join(reference, '.generated/media'), {
       recursive: true,
     });
@@ -56,7 +62,16 @@ async function comparePublicOnlyBuild(manifestText: string, output: string[]) {
         '-e',
         "import { buildPublicSite } from './scripts/prerender.mjs'; await buildPublicSite();",
       ],
-      { cwd: reference, timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
+      {
+        cwd: reference,
+        timeout: 60_000,
+        maxBuffer: 4 * 1024 * 1024,
+        // The reference tree never receives the gitignored env file, so the
+        // public form key (inlined at build time) is handed over through the
+        // child's environment instead. Without it the bundle bytes differ and
+        // this leak guard would report a false mismatch. Never logged.
+        env: { ...process.env, ...loadEnv('production', workspaceRoot, 'VITE_WEB3FORMS_') },
+      },
     );
     const expectedOutput = await files(join(reference, 'dist'));
     if (!isDeepStrictEqual(expectedOutput, output))

@@ -179,11 +179,12 @@ test('the non-motion composition is semantically ordered and free of fake contro
   await expect(page.getByRole('heading', { name: 'Capabilities and technologies' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'How I Work' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Understand the Problem' })).toBeVisible();
-  await expect(page.getByText('Project assistant planned for a later phase.')).toBeVisible();
+  await expect(page.getByText('Project assistant planned for a later phase.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /assistant|chat/i })).toHaveCount(0);
-  await expect(page.getByText('Built for this portfolio', { exact: true })).toBeVisible();
-  await expect(page.getByText('React', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('TypeScript', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('My Tech Stack', { exact: true })).toBeVisible();
+  await expect(page.locator('.stack-list [role="img"]')).toHaveCount(18);
+  await expect(page.getByRole('img', { name: 'React' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Typescript' })).toBeVisible();
 
   const headings = await page
     .locator('main h1, main h2, main h3')
@@ -257,5 +258,59 @@ test('every project preview opens its own readable detail page', async ({ page }
       page.getByText('Preliminary preview · Evidence pending', { exact: true }),
     ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Back to projects' })).toBeVisible();
+  }
+});
+
+test('buttons slide an accent layer up from the bottom and zoom on hover', async ({ page }) => {
+  await page.goto('/');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const selector of ['.button-primary', '.button-secondary']) {
+    // Scoped to the hero: the contact form's Send Message is also a .button-primary.
+    const button = page.locator(`.hero ${selector}`);
+    await expect(button).toBeVisible();
+    const start = await button.evaluate((el) => getComputedStyle(el, '::before').transform);
+    expect(start, `${selector} starts translated down`).not.toBe('matrix(1, 0, 0, 1, 0, 0)');
+    await button.hover();
+    await expect
+      .poll(() => button.evaluate((el) => getComputedStyle(el, '::before').transform))
+      .toBe('matrix(1, 0, 0, 1, 0, 0)');
+    await expect
+      .poll(() => button.evaluate((el) => getComputedStyle(el).transform))
+      .toBe('matrix(1.04, 0, 0, 1.04, 0, 0)');
+    const duration = await button.evaluate((el) =>
+      Number.parseFloat(getComputedStyle(el, '::before').transitionDuration),
+    );
+    expect(duration, `${selector} slide duration`).toBeCloseTo(0.25, 2);
+  }
+});
+
+test('reduced motion keeps buttons stationary while the fill appears instantly', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    const button = page.locator('.hero .button-primary');
+    await expect(button).toBeVisible();
+    await button.hover();
+    expect(await button.evaluate((el) => getComputedStyle(el).transform)).toBe('none');
+    expect(
+      await button.evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration)),
+    ).toBe(0);
+    await expect
+      .poll(() => button.evaluate((el) => getComputedStyle(el, '::before').transform))
+      .toBe('matrix(1, 0, 0, 1, 0, 0)');
+  } finally {
+    await context.close();
+  }
+});
+
+test('each project card carries a multi-sentence overview', async ({ page }) => {
+  await page.goto('/');
+  const summaries = page.locator('.project-card-summary');
+  await expect(summaries).toHaveCount(4);
+  for (const text of await summaries.allTextContents()) {
+    expect(text.split('. ').length, `overview too short: ${text}`).toBeGreaterThanOrEqual(2);
   }
 });

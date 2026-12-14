@@ -10,6 +10,8 @@ import { manifest } from '../content/manifest';
 import { useMotionPreferences } from '../components/motion/MotionPreferences';
 import { StartupIndicator } from '../components/motion/StartupIndicator';
 import { Reveal } from '../components/motion/Reveal';
+import { OverlayScrollbar } from '../components/scrollbar/OverlayScrollbar';
+import { StackIcon } from '../components/icons/StackIcon';
 
 const NAVIGATION = [
   { label: 'Projects', href: '/#projects' },
@@ -36,12 +38,7 @@ function MotionControl() {
   const { hydrated, reduced, paused, setPaused } = useMotionPreferences();
   if (!hydrated) return null;
 
-  const label = reduced ? 'Reduced motion on' : paused ? 'Resume animations' : 'Pause animations';
-  const status = reduced
-    ? 'Your system reduced-motion preference keeps ambient motion off.'
-    : paused
-      ? 'Ambient motion is paused.'
-      : 'Ambient motion is on.';
+  const checked = !reduced && !paused;
 
   // CP7 T4 final refinement: the footer motion block is one of the contact
   // reveal waves, so its flex-child wrapper lives in SiteLayout (with the
@@ -50,17 +47,23 @@ function MotionControl() {
     <>
       <button
         type="button"
-        className="motion-toggle"
-        aria-pressed={!reduced && paused}
-        aria-describedby="motion-status"
+        role="switch"
+        aria-checked={checked}
+        aria-label="Animation toggle"
         disabled={reduced}
+        className="motion-switch"
         onClick={() => setPaused(!paused)}
       >
-        {label}
+        <span className="motion-switch-track" aria-hidden="true">
+          <span className="motion-switch-thumb" />
+          {/* 9b-smooth: two fixed word nodes crossfade — On stays at the left
+              edge, Off at the right, so the settled layout matches the
+              original single-word switch exactly. */}
+          <span className="motion-switch-word motion-switch-word--on">On</span>
+          <span className="motion-switch-word motion-switch-word--off">Off</span>
+        </span>
       </button>
-      <p id="motion-status" className="motion-status" aria-live="polite">
-        {status}
-      </p>
+      <p className="motion-caption">Animation Toggle</p>
     </>
   );
 }
@@ -156,25 +159,34 @@ export function SiteLayout({ children }: { children: ReactNode }) {
           </ul>
         </nav>
       </header>
+      {/* Revision round 2 (Option 2): decorative overlay scrollbar — the
+          native bar is hidden in CSS; this fixed sibling of the header
+          carries the reference pill without occupying layout space. */}
+      <OverlayScrollbar />
       <main id="main" className="site-main" tabIndex={-1}>
         <div className="page-container">{children}</div>
       </main>
-      <footer id="contact" className="site-footer">
-        {/* CP7 T4 final refinement: the contact content reveals on its own
-            viewport entry, one block after another — heading + name, the
-            links column, then the motion control — at the hero cadence
-            (100ms per group) inside a single wave. The Reveal wrapper
-            carries the flex-container classes, so the accepted footer
-            geometry is unchanged; the three original blocks become the
-            wave's cascade items. */}
+      <footer className="site-footer">
+        {/* Identity bar: name + role, GitHub + copyright, then the motion
+            switch. One Reveal wave keeps the 100ms-per-block cascade; the
+            wrapper carries the flex-container classes so the three blocks
+            are its cascade items. */}
         <Reveal className="page-container site-footer-inner">
-          <div data-reveal-item="0">
-            <h2>Contact</h2>
-            <p>{manifest.profile.name}</p>
+          <div className="footer-identity" data-reveal-item="0">
+            <p className="footer-name">{manifest.profile.name}</p>
+            <p className="footer-role">Agentic Full-Stack Software Developer</p>
           </div>
-          <div className="footer-links" data-reveal-item="1">
-            <a href={`mailto:${manifest.profile.email}`}>{manifest.profile.email}</a>
-            <a href={manifest.profile.github}>GitHub profile</a>
+          <div className="footer-meta" data-reveal-item="1">
+            <a
+              className="footer-icon-link"
+              href={manifest.profile.github}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <StackIcon name="github" />
+              GitHub
+            </a>
+            <p className="footer-copy">© 2026 Denver.dev</p>
           </div>
           <div className="footer-motion" data-reveal-item="2">
             <MotionControl />

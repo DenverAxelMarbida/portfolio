@@ -2,7 +2,7 @@ import { devices, expect, test, type Page } from '@playwright/test';
 
 const PAUSE_STORAGE_KEY = 'denver.dev:motion:paused';
 const ORIGIN = 'http://127.0.0.1:4173';
-const PAUSE_BUTTON = /Pause animations|Resume animations|Reduced motion on/;
+const MOTION_SWITCH = 'Animation toggle';
 
 function trackMotionScripts(page: Page): string[] {
   const requests: string[] = [];
@@ -15,7 +15,7 @@ function trackMotionScripts(page: Page): string[] {
 }
 
 async function waitForHydration(page: Page) {
-  await expect(page.getByRole('button', { name: PAUSE_BUTTON })).toBeVisible();
+  await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeVisible();
 }
 
 async function expectRuntimeReady(page: Page) {
@@ -48,11 +48,13 @@ test.describe('preferences', () => {
 
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Contact' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: "Let's build something meaningful." }),
+    ).toBeVisible();
     await waitForHydration(page);
-    await expect(page.getByRole('button', { name: 'Pause animations' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
+    await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toHaveAttribute(
+      'aria-checked',
+      'true',
     );
     await expectRuntimeReady(page);
 
@@ -64,10 +66,10 @@ test.describe('preferences', () => {
   test('pause toggle persists across reload and suppresses the runtime', async ({ page }) => {
     await page.goto('/');
     await waitForHydration(page);
-    await page.getByRole('button', { name: 'Pause animations' }).click();
-    await expect(page.getByRole('button', { name: 'Resume animations' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
+    await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toHaveAttribute(
+      'aria-checked',
+      'false',
     );
     expect(await page.evaluate((key) => window.localStorage.getItem(key), PAUSE_STORAGE_KEY)).toBe(
       'true',
@@ -75,7 +77,10 @@ test.describe('preferences', () => {
 
     await page.reload();
     await waitForHydration(page);
-    await expect(page.getByRole('button', { name: 'Resume animations' })).toBeVisible();
+    await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
   });
 
   test('initially paused storage never requests the deferred motion runtime', async ({ page }) => {
@@ -83,7 +88,10 @@ test.describe('preferences', () => {
     await openWithPausedPreference(page, true);
     await page.goto('/');
     await waitForHydration(page);
-    await expect(page.getByRole('button', { name: 'Resume animations' })).toBeVisible();
+    await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
     await page.waitForTimeout(500);
 
     expect(motionRequests).toEqual([]);
@@ -103,10 +111,10 @@ test.describe('preferences', () => {
       await page.goto('/');
       await waitForHydration(page);
 
-      const control = page.getByRole('button', { name: 'Reduced motion on' });
+      const control = page.getByRole('switch', { name: MOTION_SWITCH });
       await expect(control).toBeVisible();
       await expect(control).toBeDisabled();
-      await expect(page.locator('#motion-status')).toContainText('system');
+      await expect(control).toHaveAttribute('aria-checked', 'false');
       await page.waitForTimeout(500);
 
       expect(motionRequests).toEqual([]);
@@ -126,14 +134,14 @@ test.describe('preferences', () => {
       const page = await context.newPage();
       await page.goto('/');
       await waitForHydration(page);
-      await expect(page.getByRole('button', { name: 'Reduced motion on' })).toBeDisabled();
+      await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeDisabled();
 
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await expect(page.getByRole('button', { name: 'Pause animations' })).toBeEnabled();
+      await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeEnabled();
       await expectRuntimeReady(page);
 
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await expect(page.getByRole('button', { name: 'Reduced motion on' })).toBeDisabled();
+      await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeDisabled();
     } finally {
       await context.close();
     }
@@ -146,7 +154,7 @@ test.describe('preferences', () => {
     );
     await page.goto('/');
     await waitForHydration(page);
-    await expect(page.getByRole('button', { name: 'Pause animations' })).toBeVisible();
+    await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeVisible();
   });
 
   test('denied storage hydrates and the pause control still works in memory', async ({ page }) => {
@@ -163,8 +171,11 @@ test.describe('preferences', () => {
 
     await page.goto('/');
     await waitForHydration(page);
-    await page.getByRole('button', { name: 'Pause animations' }).click();
-    await expect(page.getByRole('button', { name: 'Resume animations' })).toBeVisible();
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
+    await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
 
     expect(errors).toEqual([]);
   });
@@ -630,9 +641,7 @@ test.describe('portrait', () => {
     await page.waitForTimeout(1500);
     const afterRelease = await readArmedPoseSamples(page);
     expect(afterRelease.length).toBeGreaterThan(5);
-    expect(Math.max(...afterRelease.map((sample) => sample.x))).toBeGreaterThan(
-      followPose.x + 1,
-    );
+    expect(Math.max(...afterRelease.map((sample) => sample.x))).toBeGreaterThan(followPose.x + 1);
 
     await waitForPortraitPhase(page, 'idle');
     const settled = await readCardPose(page, geometry);
@@ -844,7 +853,7 @@ test.describe('portrait', () => {
     await waitForPortraitPhase(page, 'idle');
     const geometry = await measurePortraitGeometry(page);
 
-    await page.getByRole('button', { name: 'Pause animations' }).click();
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
     await scrollToHero(page);
     await waitForPortraitMode(page, 'static');
     await waitForPortraitPhase(page, 'static');
@@ -856,7 +865,7 @@ test.describe('portrait', () => {
     expect(await countPortraitStyleWrites(page, 400)).toBe(0);
     expect(await readCardPose(page, geometry).then((pose) => pose.y)).toBe(geometry.restLength);
 
-    await page.getByRole('button', { name: 'Resume animations' }).click();
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
     await scrollToHero(page);
     await waitForPortraitMode(page, 'active');
     await waitForPortraitPhase(page, 'idle');
@@ -1277,7 +1286,7 @@ test.describe('transitions', () => {
     await expect(page.locator('.hero-copy')).toHaveAttribute('data-hero-entrance', 'skipped');
     await expectHeroItemsAtRest(page);
 
-    await page.getByRole('button', { name: 'Resume animations' }).click();
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
     // The skipped document must not later bury already-readable content in motion.
     await page.waitForTimeout(700);
     await expect(page.locator('.hero-copy')).toHaveAttribute('data-hero-entrance', 'skipped');
@@ -1292,7 +1301,7 @@ test.describe('transitions', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await waitForHydration(page);
 
-    const pauseButton = page.getByRole('button', { name: 'Pause animations' });
+    const motionSwitch = page.getByRole('switch', { name: MOTION_SWITCH });
     for (let attempt = 0; attempt < 60; attempt += 1) {
       const phase = await page.evaluate(() =>
         document.querySelector('.hero-copy')?.getAttribute('data-hero-entrance'),
@@ -1304,7 +1313,7 @@ test.describe('transitions', () => {
     const phaseNow = await page.evaluate(() =>
       document.querySelector('.hero-copy')?.getAttribute('data-hero-entrance'),
     );
-    if (phaseNow === 'playing') await pauseButton.click();
+    if (phaseNow === 'playing') await motionSwitch.click();
 
     // Either way, pausing must never leave the copy hidden or mid-rise.
     await expect
@@ -1396,7 +1405,23 @@ test.describe('transitions', () => {
 
     const card = page.locator('.project-card').first();
     await expect(card).toBeVisible();
-    await card.locator('h3 a').hover();
+    const headlineLink = card.locator('h3 a');
+    // Rest: the per-line bar starts at exactly zero width, and the
+    // owner-approved enabler (display + tap-target padding) is in place.
+    const rest = await headlineLink.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        backgroundSize: style.backgroundSize,
+        display: style.display,
+        paddingTop: style.paddingTop,
+        paddingBottom: style.paddingBottom,
+      };
+    });
+    expect(rest.backgroundSize, 'the bar starts at zero width').toBe('0% 2px');
+    expect(rest.display, 'owner-approved enabler: the link fragments across lines').toBe('inline');
+    expect(rest.paddingTop, 'top padding restores the 44px tap target').toBe('8px');
+    expect(rest.paddingBottom, 'bottom padding keeps the accepted bar offset').toBe('4px');
+    await headlineLink.hover();
 
     await expect
       .poll(async () => {
@@ -1412,8 +1437,44 @@ test.describe('transitions', () => {
     expect(
       await card.evaluate((element) => getComputedStyle(element).transitionTimingFunction),
     ).toBe('ease-out, ease-out');
+    // Hover never touches the border: it keeps the D1 glass hairline border
+    // (the glass rule owns border-color) while the monochrome glow layers
+    // over the inset pair.
     expect(await card.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(
-      'rgb(113, 119, 128)',
+      'rgba(244, 244, 244, 0.08)',
+    );
+    const cardShadow = await card.evaluate((element) => getComputedStyle(element).boxShadow);
+    expect(cardShadow, 'the monochrome glow is on').toContain(
+      'rgba(244, 244, 244, 0.14) 0px 0px 24px 0px',
+    );
+    expect(cardShadow, 'never a bare glow — the inset hairline pair stays').toContain('inset');
+
+    // Per-line underline: the bar animates from 0% to full width.
+    await expect
+      .poll(() => headlineLink.evaluate((el) => getComputedStyle(el).backgroundSize))
+      .not.toBe('0% 2px');
+    const growth = await headlineLink.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        backgroundSize: style.backgroundSize,
+        backgroundPosition: style.backgroundPosition,
+        backgroundImage: style.backgroundImage,
+        backgroundRepeat: style.backgroundRepeat,
+        decorationBreak:
+          style.boxDecorationBreak || style.getPropertyValue('-webkit-box-decoration-break'),
+        transitionProperty: style.transitionProperty,
+      };
+    });
+    expect(growth.backgroundSize, 'each line fragment grows to full width').toBe('100% 2px');
+    expect(growth.backgroundPosition, 'anchored at each line’s own center-bottom').toBe('50% 100%');
+    expect(growth.backgroundImage, 'the bar is a currentColor gradient').toContain(
+      'linear-gradient',
+    );
+    expect(growth.backgroundRepeat).toBe('no-repeat');
+    expect(growth.decorationBreak, 'each wrapped line gets its own bar').toBe('clone');
+    expect(growth.transitionProperty, 'the bar animates').toContain('background-size');
+    expect(await headlineLink.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe(
+      'none',
     );
   });
 
@@ -1429,15 +1490,22 @@ test.describe('transitions', () => {
     // The matching lift animates in over 180ms; poll for the settled state.
     // When focus lands mid-cascade, the focus-settle safeguard removes the
     // card's reveal animation in the same style recalculation, so the lift
-    // applies immediately while the border feedback still fades in over its
-    // own 180ms transition — poll both to their settled values.
+    // applies immediately while the glow still fades in over its own 180ms
+    // transition — poll both to their settled values.
     await expect.poll(() => translateYOf(card)).toBe(-3);
     await expect
       .poll(() => card.evaluate((element) => getComputedStyle(element).borderTopColor))
-      .toBe('rgb(113, 119, 128)');
+      .toBe('rgba(244, 244, 244, 0.08)');
+    await expect
+      .poll(() => card.evaluate((element) => getComputedStyle(element).boxShadow))
+      .toContain('rgba(244, 244, 244, 0.14) 0px 0px 24px 0px');
     expect(await link.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe(
       'none',
     );
+    expect(
+      await link.evaluate((element) => getComputedStyle(element).textDecorationLine),
+      'focus never produces a text-decoration underline',
+    ).toBe('none');
   });
 
   test('coarse-pointer devices never lift the card and touch navigation still works', async ({
@@ -1480,7 +1548,15 @@ test.describe('transitions', () => {
       const card = page.locator('.project-card').first();
       await expect(card).toBeVisible();
       await card.locator('h3 a').hover();
-      // Border feedback continues without any geometric movement.
+      // Under reduce the bar snaps to full width immediately —
+      // transition: none means the computed value is final, no polling.
+      const barState = await card.locator('h3 a').evaluate((el) => ({
+        backgroundSize: getComputedStyle(el).backgroundSize,
+        duration: Number.parseFloat(getComputedStyle(el).transitionDuration),
+      }));
+      expect(barState.backgroundSize, 'bar snaps to full width under reduce').toBe('100% 2px');
+      expect(barState.duration, 'no bar animation under reduce').toBe(0);
+      // Glow feedback continues without any geometric movement.
       expect(await card.evaluate((element) => getComputedStyle(element).transform)).toBe('none');
       expect(
         await card.evaluate(
@@ -1488,7 +1564,10 @@ test.describe('transitions', () => {
         ),
       ).toBe(0);
       expect(await card.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(
-        'rgb(113, 119, 128)',
+        'rgba(244, 244, 244, 0.08)',
+      );
+      expect(await card.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
+        'rgba(244, 244, 244, 0.14) 0px 0px 24px 0px',
       );
     } finally {
       await context.close();
@@ -1505,13 +1584,237 @@ test.describe('transitions', () => {
     await page.waitForTimeout(250);
     expect(await card.evaluate((element) => getComputedStyle(element).transform)).toBe('none');
     expect(await card.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(
-      'rgb(113, 119, 128)',
+      'rgba(244, 244, 244, 0.08)',
     );
+    expect(await card.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
+      'rgba(244, 244, 244, 0.14) 0px 0px 24px 0px',
+    );
+    expect(
+      await card.locator('h3 a').evaluate((el) => getComputedStyle(el).backgroundSize),
+      'the bar snaps instantly under a paused preference',
+    ).toBe('100% 2px');
 
-    await page.getByRole('button', { name: 'Resume animations' }).click();
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
     await card.locator('h3 a').hover();
     // The lift now animates back in (180ms), so poll for the settled state.
     await expect.poll(() => translateYOf(card)).toBe(-3);
+  });
+
+  test('the headline underline paints one growing bar per wrapped line', async ({ page }) => {
+    await page.goto('/#projects');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await waitForHydration(page);
+
+    const heading = page.getByRole('heading', { level: 3, name: /Improving Emergency Reporting/ });
+    const link = heading.locator('a');
+    await expect(link).toBeVisible();
+    const card = page.locator('.project-card').filter({ hasText: 'Improving Emergency Reporting' });
+    await expect(card).toBeVisible();
+
+    // Settle the arrival reveal — the diff below is only clean when nothing
+    // else animates. Below-fold wrappers stay `pending` until scrolled into
+    // view, so walk the page through first (reveals are one-shot: scrolling
+    // back never replays them), then poll attributes AND running animations.
+    for (let step = 0; step < 80; step += 1) {
+      const walked = await page.evaluate(() => {
+        const section = document.querySelector('#projects');
+        if (!section) return false;
+        const wrappers = [...section.querySelectorAll('[data-reveal]')];
+        return (
+          wrappers.length > 0 &&
+          wrappers.every((el) =>
+            ['played', 'skipped'].includes(el.getAttribute('data-reveal') ?? ''),
+          )
+        );
+      });
+      if (walked) break;
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(120);
+    }
+    await page.evaluate(() =>
+      document.querySelector('#projects')?.scrollIntoView({ behavior: 'instant', block: 'start' }),
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const section = document.querySelector('#projects');
+          if (!section) return false;
+          const wrappers = [...section.querySelectorAll('[data-reveal]')];
+          return (
+            wrappers.length > 0 &&
+            wrappers.every(
+              (el) =>
+                ['played', 'skipped'].includes(el.getAttribute('data-reveal') ?? '') &&
+                el.getAnimations({ subtree: true }).length === 0,
+            )
+          );
+        }),
+      )
+      .toBe(true);
+
+    // Precondition: the headline wraps to exactly two lines at this viewport.
+    // Measured AFTER settle — the reveal cascade's translateY(24px) would
+    // otherwise shift these rects and break the offset assertions below.
+    // (If fonts/wrapping ever shift, fail loudly instead of silently testing
+    // a one-line heading.)
+    const lineRects = await link.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return [...range.getClientRects()]
+        .filter((r) => r.width > 1)
+        .map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom }));
+    });
+    expect(lineRects, 'headline wraps to exactly two lines').toHaveLength(2);
+
+    const boxRest = await heading.boundingBox();
+    expect(boxRest).not.toBeNull();
+    expect(boxRest!.height, 'headline link keeps the 44px tap target').toBeGreaterThanOrEqual(44);
+    // Clip with margins: the last line's bar paints ~2–4px BELOW the h3 box.
+    const restClip = {
+      x: Math.max(0, Math.round(boxRest!.x - 2)),
+      y: Math.max(0, Math.round(boxRest!.y - 2)),
+      width: Math.round(boxRest!.width + 4),
+      height: Math.round(boxRest!.height + 10),
+    };
+    const restB64 = (await page.screenshot({ clip: restClip })).toString('base64');
+
+    await link.hover();
+    await expect
+      .poll(() => link.evaluate((el) => getComputedStyle(el).backgroundSize))
+      .toBe('100% 2px'); // exact final value ⇒ the 240ms transition has ended (lift 180ms too)
+
+    // The card lifts −3px, so re-measure: each crop is aligned to its own state.
+    const boxHover = await heading.boundingBox();
+    expect(boxHover).not.toBeNull();
+    const hoverClip = {
+      x: Math.max(0, Math.round(boxHover!.x - 2)),
+      y: Math.max(0, Math.round(boxHover!.y - 2)),
+      width: restClip.width,
+      height: restClip.height,
+    };
+    const hoverB64 = (await page.screenshot({ clip: hoverClip })).toString('base64');
+
+    const result = await page.evaluate(
+      async ({ restB64, hoverB64, lineRects, restClip }) => {
+        const decode = async (b64: string) => {
+          const bin = atob(b64);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          const bmp = await createImageBitmap(new Blob([arr], { type: 'image/png' }));
+          const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(bmp, 0, 0);
+          return ctx.getImageData(0, 0, bmp.width, bmp.height);
+        };
+        const rest = await decode(restB64);
+        const hover = await decode(hoverB64);
+        const { data: rd, width, height } = rest;
+        const hd = hover.data;
+
+        // Changed pixels that are BRIGHT on the hover shot = bar paint (the
+        // headline text and background are identical in both crops).
+        const rowCounts = new Array<number>(height).fill(0);
+        const rowMinX = new Array<number>(height).fill(Infinity);
+        const rowMaxX = new Array<number>(height).fill(-Infinity);
+        let changed = 0;
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            const i = (y * width + x) * 4;
+            const hr = hd[i] ?? 0;
+            const hg = hd[i + 1] ?? 0;
+            const hb = hd[i + 2] ?? 0;
+            const rr = rd[i] ?? 0;
+            const rg = rd[i + 1] ?? 0;
+            const rb = rd[i + 2] ?? 0;
+            const delta = Math.max(Math.abs(hr - rr), Math.abs(hg - rg), Math.abs(hb - rb));
+            const bright = hr >= 200 && hg >= 200 && hb >= 200;
+            if (delta > 30 && bright) {
+              changed++;
+              rowCounts[y] = (rowCounts[y] ?? 0) + 1;
+              if (x < (rowMinX[y] ?? Infinity)) rowMinX[y] = x;
+              if (x > (rowMaxX[y] ?? -Infinity)) rowMaxX[y] = x;
+            }
+          }
+        }
+
+        // Group rows with real bar paint (≥20 px wide kills isolated AA specks)
+        // into clusters of consecutive rows.
+        const clusters: { top: number; bottom: number; minX: number; maxX: number }[] = [];
+        for (let y = 0; y < height; y++) {
+          if ((rowCounts[y] ?? 0) < 20) continue;
+          const last = clusters[clusters.length - 1];
+          if (last && y - last.bottom <= 1) {
+            last.bottom = y;
+            last.minX = Math.min(last.minX, rowMinX[y] ?? Infinity);
+            last.maxX = Math.max(last.maxX, rowMaxX[y] ?? -Infinity);
+          } else {
+            clusters.push({
+              top: y,
+              bottom: y,
+              minX: rowMinX[y] ?? Infinity,
+              maxX: rowMaxX[y] ?? -Infinity,
+            });
+          }
+        }
+
+        // Line rects relative to the rest crop: each line's left edge and its
+        // bottom edge (y + height — the true text bottom) in clip space. Both
+        // crops share size and each is aligned to its own state's heading box,
+        // so rest-space geometry applies to the hover clusters too.
+        const lines = lineRects.map((r) => ({
+          left: r.x - restClip.x,
+          width: r.width,
+          bottom: r.y + r.height - restClip.y,
+        }));
+        return { width, height, changed, clusters, lines, restClip };
+      },
+      { restB64, hoverB64, lineRects, restClip },
+    );
+
+    // --- Assertions -------------------------------------------------------
+    expect(result.changed, 'the hover produced bar paint').toBeGreaterThan(100);
+    expect(
+      result.clusters.length,
+      'exactly one underline cluster per wrapped line (a single continuous band fails here)',
+    ).toBe(2);
+    for (const cluster of result.clusters) {
+      expect(cluster.bottom - cluster.top + 1, 'each bar is ~2px (+AA)').toBeLessThanOrEqual(4);
+    }
+    const first = result.clusters[0]!;
+    const second = result.clusters[1]!;
+    expect(
+      second.top - first.bottom,
+      'the two bars are separated by the inter-line gap',
+    ).toBeGreaterThan(10);
+
+    // Each cluster matches ITS OWN line's rect (catches slice-vs-clone and any
+    // full-width regression): width ±6px, horizontal center ±4px, top within
+    // 0–6px below its line's text bottom. `line.left`/`line.bottom` are
+    // already rest-clip-relative (mapper above).
+    const pairs = [
+      { cluster: first, line: result.lines[0]! },
+      { cluster: second, line: result.lines[1]! },
+    ];
+    for (const { cluster, line } of pairs) {
+      const clusterWidth = cluster.maxX - cluster.minX + 1;
+      const clusterCenter = (cluster.minX + cluster.maxX) / 2;
+      const lineCenter = line.left + line.width / 2;
+      const lineBottomInClip = line.bottom;
+      expect(
+        Math.abs(clusterWidth - line.width),
+        'bar spans its own line’s width',
+      ).toBeLessThanOrEqual(6);
+      expect(
+        Math.abs(clusterCenter - lineCenter),
+        'bar centered on its own line',
+      ).toBeLessThanOrEqual(4);
+      const offset = cluster.top - lineBottomInClip;
+      expect(
+        offset,
+        `bar sits just below its line’s text (offset=${offset})`,
+      ).toBeGreaterThanOrEqual(0);
+      expect(offset, 'bar is not floating away from its line').toBeLessThanOrEqual(6);
+    }
   });
 
   test('cards stay readable and navigable without JavaScript', async ({ browser }) => {
@@ -1555,6 +1858,7 @@ function trackRevealAnimations(page: Page) {
       iterations: number;
       fromOpacity: number | null;
       fromTransform: string | null;
+      fromFilter: string | null;
       wrapper: number;
       topAtStart: number;
       topAtTrigger: number | null;
@@ -1606,6 +1910,7 @@ function trackRevealAnimations(page: Page) {
             fromOpacity:
               from && from.opacity != null && from.opacity !== 'auto' ? Number(from.opacity) : null,
             fromTransform: from && typeof from.transform === 'string' ? from.transform : null,
+            fromFilter: from && typeof from.filter === 'string' ? from.filter : null,
             wrapper: owningWrapper
               ? [...document.querySelectorAll('[data-reveal]')].indexOf(owningWrapper)
               : -1,
@@ -1632,6 +1937,7 @@ type RevealObservation = {
   iterations: number;
   fromOpacity: number | null;
   fromTransform: string | null;
+  fromFilter: string | null;
   wrapper: number;
   topAtStart: number;
   topAtTrigger: number | null;
@@ -1810,12 +2116,13 @@ test.describe('reveals', () => {
         observation.iterations,
         observation.fromOpacity,
         observation.fromTransform,
+        observation.fromFilter,
         observation.wrapper,
       ]),
     ).toEqual([
-      [520, 0, '0', 1, 0, 'translateY(18px)', 0],
-      [520, 140, '0', 1, 0, 'translateY(18px)', 1],
-      [520, 280, '0', 1, 0, 'translateY(18px)', 2],
+      [650, 0, '0', 1, 0.15, 'translateY(24px)', 'blur(12px)', 0],
+      [650, 140, '0', 1, 0.15, 'translateY(24px)', 'blur(12px)', 1],
+      [650, 280, '0', 1, 0.15, 'translateY(24px)', 'blur(12px)', 2],
     ]);
     // Fresh arrival: every wave's item was still in the lower part of the
     // viewport at the moment its wrapper triggered (safeguard 2 held at play
@@ -1994,7 +2301,7 @@ test.describe('reveals', () => {
     const headingRecord = await readEntry(0);
     expect(headingRecord.states).toContain('playing');
     // Item delays mirror the hero cadence: the heading is its own wave at 0ms.
-    expect(headingRecord.timings).toEqual([[0, 520]]);
+    expect(headingRecord.timings).toEqual([[0, 650]]);
 
     // The four card waves each play their own single item. Every card is
     // item 0 (CP7 T4): a row's two cards arrive in the same observer batch
@@ -2014,7 +2321,7 @@ test.describe('reveals', () => {
       const cardRecord = await readEntry(card + 1);
       expect(cardRecord.states).toContain('playing');
       expect(cardRecord.timings).toHaveLength(1);
-      expect(cardRecord.timings[0]![1], `card ${card} duration (simulation parity)`).toBe(520);
+      expect(cardRecord.timings[0]![1], `card ${card} duration (refinement C parity)`).toBe(650);
     }
     // Each row's pair keeps the 140ms cadence between its two members; a row
     // that joined an earlier cascade carries only a bounded join offset
@@ -2034,7 +2341,9 @@ test.describe('reveals', () => {
         secondRecord.timings[0]![0] - firstRecord.timings[0]![0],
         `cards ${first}/${second} stay one cadence step apart`,
       ).toBeLessThanOrEqual(150);
-      expect(firstRecord.timings[0]![0], `card ${first} bounded join delay`).toBeLessThanOrEqual(225);
+      expect(firstRecord.timings[0]![0], `card ${first} bounded join delay`).toBeLessThanOrEqual(
+        225,
+      );
     }
 
     // Approach reveals progressively per block (CP7 T4 final refinement):
@@ -2053,15 +2362,16 @@ test.describe('reveals', () => {
     await expect(approachReveal).toHaveAttribute('data-reveal', 'played');
     const approachHeadingRecord = await readEntry(5);
     expect(approachHeadingRecord.states).toContain('playing');
-    // CP7 T4 final visual-parity refinement: the heading's duration is the
-    // simulation's 520ms. Its delay is either 0 (fresh batch) or a bounded
+    // CP7 Reveal Refinement C: the heading's duration is the contract's
+    // 650ms. Its delay is either 0 (fresh batch) or a bounded
     // coordination join — an earlier batch's cascade still within the 200ms
     // window (measured root-cause fix); it never exceeds the window.
     expect(approachHeadingRecord.timings).toHaveLength(1);
-    expect(approachHeadingRecord.timings[0]![1], 'approach heading duration').toBe(520);
-    expect(approachHeadingRecord.timings[0]![0], 'approach heading bounded delay').toBeLessThanOrEqual(
-      225,
-    );
+    expect(approachHeadingRecord.timings[0]![1], 'approach heading duration').toBe(650);
+    expect(
+      approachHeadingRecord.timings[0]![0],
+      'approach heading bounded delay',
+    ).toBeLessThanOrEqual(225);
 
     // The introduction wave cascades: first paragraph at 0ms, second at
     // 140ms. No premature completion: a frame existed where the first
@@ -2083,8 +2393,8 @@ test.describe('reveals', () => {
     // wave starts fresh or joins an earlier cascade; the join offset itself
     // is bounded by the coordination window.
     expect(introRecord.timings).toHaveLength(2);
-    expect(introRecord.timings[0]![1], 'intro first paragraph duration').toBe(520);
-    expect(introRecord.timings[1]![1], 'intro second paragraph duration').toBe(520);
+    expect(introRecord.timings[0]![1], 'intro first paragraph duration').toBe(650);
+    expect(introRecord.timings[1]![1], 'intro second paragraph duration').toBe(650);
     expect(
       introRecord.timings[1]![0] - introRecord.timings[0]![0],
       'intro paragraphs one cadence step apart',
@@ -2115,7 +2425,7 @@ test.describe('reveals', () => {
     // continues an earlier cascade, so the total delay is bounded by
     // window + one stagger step — never unbounded accumulation.
     const capabilitiesDelay = capabilitiesRecord.timings[0]![0];
-    expect(capabilitiesRecord.timings[0]![1], 'capabilities duration').toBe(520);
+    expect(capabilitiesRecord.timings[0]![1], 'capabilities duration').toBe(650);
     expect(
       capabilitiesDelay,
       'capabilities bounded by the coordination window plus one stagger step',
@@ -2131,10 +2441,11 @@ test.describe('reveals', () => {
     const workflowHeadingRecord = await readEntry(8);
     expect(workflowHeadingRecord.states).toContain('playing');
     expect(workflowHeadingRecord.timings).toHaveLength(1);
-    expect(workflowHeadingRecord.timings[0]![1], 'workflow heading duration').toBe(520);
-    expect(workflowHeadingRecord.timings[0]![0], 'workflow heading bounded delay').toBeLessThanOrEqual(
-      225,
-    );
+    expect(workflowHeadingRecord.timings[0]![1], 'workflow heading duration').toBe(650);
+    expect(
+      workflowHeadingRecord.timings[0]![0],
+      'workflow heading bounded delay',
+    ).toBeLessThanOrEqual(225);
   });
 
   test('sections already visible at hydration skip their reveal', async ({ page }) => {
@@ -2229,9 +2540,7 @@ test.describe('reveals', () => {
     }
   });
 
-  test('the reveal decision uses the arrival snapshot, not a later position', async ({
-    page,
-  }) => {
+  test('the reveal decision uses the arrival snapshot, not a later position', async ({ page }) => {
     // CP7 E-1, deterministic reproduction of the owner's headed-browser
     // defect: the callback's position sample happens after arrival, when a
     // fast scroll (or compositor delay) has already carried the wave past
@@ -2345,8 +2654,10 @@ test.describe('reveals', () => {
     // to max scroll and strand every pending wave above the viewport. Focus
     // (without scrolling) plus Enter toggles the preference in place, keeping
     // the later card waves below the viewport exactly as they were.
-    const pauseButton = page.getByRole('button', { name: 'Pause animations' });
-    await pauseButton.evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
+    const motionSwitch = page.getByRole('switch', { name: MOTION_SWITCH });
+    await motionSwitch.evaluate((element) =>
+      (element as HTMLElement).focus({ preventScroll: true }),
+    );
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
 
@@ -2358,18 +2669,17 @@ test.describe('reveals', () => {
     // (focus must never land on invisible content) — focus, not the pause,
     // decided it.
     const belowViewportStates = await page.evaluate(() =>
-      [...document.querySelectorAll('[data-reveal]')]
-        .slice(3)
-        .map((wrapper) => ({
-          isContactWave: wrapper.closest('.site-footer') !== null,
-          state: (wrapper as HTMLElement).dataset.reveal,
-        })),
+      [...document.querySelectorAll('[data-reveal]')].slice(3).map((wrapper) => ({
+        isContactWave: wrapper.closest('.site-footer') !== null,
+        state: (wrapper as HTMLElement).dataset.reveal,
+      })),
     );
     for (const wave of belowViewportStates) {
       if (wave.isContactWave) {
-        expect(wave.state, 'focused contact wave settled readable by the focus-settle safeguard').toBe(
-          'skipped',
-        );
+        expect(
+          wave.state,
+          'focused contact wave settled readable by the focus-settle safeguard',
+        ).toBe('skipped');
       } else {
         expect(
           wave.state,
@@ -2380,12 +2690,15 @@ test.describe('reveals', () => {
 
     // Resume and keep scrolling at a continuous pace: the still-pending
     // card waves play on arrival, and the consumed waves never replay.
-    const resumeButton = page.getByRole('button', { name: 'Resume animations' });
-    await resumeButton.evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
+    await motionSwitch.evaluate((element) =>
+      (element as HTMLElement).focus({ preventScroll: true }),
+    );
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
-    await page.evaluate(
-      () => (window as unknown as { __resetRevealObservations?: () => void }).__resetRevealObservations?.(),
+    await page.evaluate(() =>
+      (
+        window as unknown as { __resetRevealObservations?: () => void }
+      ).__resetRevealObservations?.(),
     );
 
     for (let step = 0; step < 30; step += 1) {
@@ -2469,7 +2782,7 @@ test.describe('reveals', () => {
 
       // Resume: pending waves become animatable again. Row 1 plays when the
       // reader scrolls back up to it at a continuous pace.
-      await page.getByRole('button', { name: 'Resume animations' }).click();
+      await page.getByRole('switch', { name: MOTION_SWITCH }).click();
       await page.waitForTimeout(300);
       for (let step = 0; step < 40; step += 1) {
         const row1 = await page.locator('[data-reveal]').nth(1).getAttribute('data-reveal');
@@ -2504,7 +2817,7 @@ test.describe('reveals', () => {
     }
     // Pause the moment a card wave is observed mid-flight; the shared pause
     // policy must settle it to the readable final state immediately.
-    await page.getByRole('button', { name: 'Pause animations' }).click();
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
     await expect(firstCardReveal).toHaveAttribute('data-reveal', 'played');
     await expect
       .poll(async () =>
@@ -2536,7 +2849,7 @@ test.describe('reveals', () => {
       .toEqual([{ opacity: '1', animations: 0 }]);
 
     // Resume never replays the consumed card wave.
-    await page.getByRole('button', { name: 'Resume animations' }).click();
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.evaluate(() =>
       (
@@ -2744,7 +3057,7 @@ test.describe('reveals', () => {
     await expect(page.locator('#projects-heading')).toBeInViewport();
 
     // Paused policy: native immediate scrolling.
-    await page.getByRole('button', { name: 'Pause animations' }).click();
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(100);
     await expect
@@ -2765,9 +3078,10 @@ test.describe('reveals', () => {
       const sections = page.locator('[data-reveal]');
       // Per-arrival waves (CP7 T4 final refinement): the Projects heading,
       // the four project cards, the approach heading/introduction/
-      // capabilities/workflow-heading/6 workflow steps, and the contact row
-      // as a single three-item cascade wave.
-      await expect(sections).toHaveCount(16);
+      // capabilities/workflow-heading/6 workflow steps, the contact section's
+      // two waves (intro + form), and the footer row as a single three-item
+      // cascade wave.
+      await expect(sections).toHaveCount(18);
       await expect(sections.nth(0)).toHaveAttribute('data-reveal', 'pending');
       await expect(sections.nth(0).locator('#projects-heading')).toBeVisible();
       // Every card wave is pending and fully readable without JavaScript.
@@ -2979,4 +3293,84 @@ test.describe('approach layout', () => {
     expect(mobileGap).toBeGreaterThanOrEqual(46);
     expect(mobileGap).toBeLessThanOrEqual(50);
   });
+});
+
+test('the motion control is a switch that reflects and toggles playback state', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForHydration(page);
+  const toggle = page.getByRole('switch', { name: 'Animation toggle' });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  // Two fixed word nodes crossfade (9b-smooth); the visible one carries the state.
+  await expect(page.locator('.motion-switch-word:visible')).toHaveText('On');
+  await expect(page.locator('.motion-caption')).toHaveText('Animation Toggle');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  // The crossfade keeps the outgoing word visible until its fade completes
+  // (~200ms), during which :visible matches both nodes and would trip strict
+  // mode — wait for the On word to hide, then assert the settled word.
+  await expect(page.locator('.motion-switch-word--on')).toBeHidden();
+  await expect(page.locator('.motion-switch-word:visible')).toHaveText('Off');
+});
+
+test('the switch is disabled and stuck off under reduced motion', async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    await waitForHydration(page);
+    const toggle = page.getByRole('switch', { name: 'Animation toggle' });
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('.motion-switch-word:visible')).toHaveText('Off');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the switch fill, thumb and word crossfade animate on the click that pauses', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForHydration(page);
+  const toggle = page.getByRole('switch', { name: 'Animation toggle' });
+  const onWord = page.locator('.motion-switch-word--on');
+  const offWord = page.locator('.motion-switch-word--off');
+
+  // Two fixed word nodes: On sits at the left edge, Off at the right — the
+  // settled layout of the original single-word switch.
+  await expect(onWord).toHaveText('On');
+  await expect(offWord).toHaveText('Off');
+  await expect(onWord).toBeVisible();
+  await expect(offWord).toBeHidden();
+
+  // The click that pauses must still animate: the paused policy may not kill
+  // the switch's own fill fade, thumb slide or word crossfade.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('html')).toHaveAttribute('data-motion-policy', 'paused');
+
+  const transitions = (selector: string) =>
+    page.locator(selector).evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { property: style.transitionProperty, duration: style.transitionDuration };
+    });
+
+  const fill = await transitions('.motion-switch-track');
+  expect(fill.property).toContain('background-color');
+  expect(fill.duration).toContain('0.2s');
+
+  const slide = await transitions('.motion-switch-thumb');
+  expect(slide.property).toContain('transform');
+  expect(slide.duration).toContain('0.2s');
+
+  const crossfade = await transitions('.motion-switch-word--on');
+  expect(crossfade.property).toContain('opacity');
+  expect(crossfade.duration).toContain('0.2s');
+
+  // And the crossfade settles on the Off word.
+  await expect(offWord).toBeVisible();
+  await expect(onWord).toBeHidden();
 });

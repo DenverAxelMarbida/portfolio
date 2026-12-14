@@ -164,6 +164,7 @@ export function developmentPages() {
       const dependencies = await realpath(resolve(root, 'node_modules'));
       const cacheRoot = resolve(root, '.generated/vite');
       const publicManifest = resolve(root, '.generated/public-content.json');
+      const stackIconsModule = resolve(root, '.generated/stack-icons.ts');
       server.middlewares.use((request, response, next) => {
         const guard = async () => {
           const head = request.method === 'HEAD';
@@ -214,6 +215,8 @@ export function developmentPages() {
               }
               if (actual) {
                 if (
+                  // generated module imported by src/components/icons/StackIcon.tsx
+                  actual === stackIconsModule ||
                   actual === publicManifest ||
                   actual.startsWith(`${sourceRoot}${sep}`) ||
                   actual.startsWith(`${dependencies}${sep}`) ||

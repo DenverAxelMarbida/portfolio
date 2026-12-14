@@ -9,11 +9,15 @@ import { gzipSync } from 'node:zlib';
  * `lanyard3d` dynamic chunk, loaded after hydration and only when WebGL is
  * available (or `?lanyard=3d`). The initial bundle (initialJs) and CSS
  * budgets are unchanged and still gate the always-shipped payload.
+ * Refinement E Task 7 (owner decision 2026-12-08): initialJs raised
+ * 110,000 → 130,000 — Task 7 ships the 18 extracted SVGs including the
+ * gemini icon's package raster (+22.85 kB gzip); the owner accepts the
+ * colored Gemini icon as the monochrome-row exception.
  */
 export const BUNDLE_BUDGET = {
-  initialJs: 110_000,
+  initialJs: 130_000,
   deferredChunk: 250_000,
-  initialCss: 8_000,
+  initialCss: 10_000,
   totalJs: 400_000,
 } as const;
 

@@ -7,17 +7,30 @@ import { PageStarfieldBackground } from '../components/motion/PageStarfieldBackg
 import { ParallaxHeading } from '../components/motion/ParallaxHeading';
 import { HeroEntrance } from '../components/motion/HeroEntrance';
 import { Reveal } from '../components/motion/Reveal';
+import { StackIcon, type StackIconName } from '../components/icons/StackIcon';
+import { GmailGlyph } from '../components/icons/GmailGlyph';
+import { ContactForm } from '../components/contact/ContactForm';
 
-const BUILT_STACK = [
-  'React',
-  'TypeScript',
-  'Vite',
-  'Tailwind CSS',
-  'React Router',
-  'Playwright',
-  'Vitest',
-  'Node.js',
-] as const;
+const TECH_STACK: readonly { icon: StackIconName; label: string }[] = [
+  { icon: 'react', label: 'React' },
+  { icon: 'tailwindcss', label: 'Tailwind CSS' },
+  { icon: 'flutter', label: 'Flutter' },
+  { icon: 'js', label: 'Javascript' },
+  { icon: 'typescript', label: 'Typescript' },
+  { icon: 'firebase', label: 'Firebase' },
+  { icon: 'git', label: 'Git' },
+  { icon: 'github', label: 'Github' },
+  { icon: 'vitejs', label: 'Vite' },
+  { icon: 'vercel', label: 'Vercel' },
+  { icon: 'python', label: 'Python' },
+  { icon: 'html5', label: 'HTML5' },
+  { icon: 'css3', label: 'CSS3' },
+  { icon: 'nodejs', label: 'Node JS' },
+  { icon: 'claude', label: 'Claude' },
+  { icon: 'openai', label: 'ChatGPT' },
+  { icon: 'gemini', label: 'Gemini' },
+  { icon: 'angular', label: 'Angular' },
+];
 
 const WORKFLOW = [
   {
@@ -76,7 +89,8 @@ export function HomePage({ manifest }: { manifest: PublicManifest }) {
             <a className="button button-primary" href="#projects">
               Explore My Projects
             </a>
-            <a className="button button-secondary" href={profile.github}>
+            <a className="button button-secondary" href={profile.github} target="_blank">
+              <StackIcon name="github" />
               View GitHub
             </a>
           </div>
@@ -141,8 +155,8 @@ export function HomePage({ manifest }: { manifest: PublicManifest }) {
             <div className="approach-introduction">
               <p data-reveal-item="0">
                 I build end-to-end software: interface, application logic, data and deployment. The
-                work starts from a real need and moves toward a solution that can be used, tested and
-                explained.
+                work starts from a real need and moves toward a solution that can be used, tested
+                and explained.
               </p>
               <p data-reveal-item="1">
                 Problem-to-solution thinking keeps scope honest. Evidence and review keep the result
@@ -161,13 +175,19 @@ export function HomePage({ manifest }: { manifest: PublicManifest }) {
               Full-stack delivery guided by AI-assisted workflows, from early framing through
               implementation, review and documentation.
             </p>
-            <p className="stack-label">Built for this portfolio</p>
+            <p className="stack-label">My Tech Stack</p>
             <ul className="stack-list">
-              {BUILT_STACK.map((technology) => (
-                <li key={technology}>{technology}</li>
+              {TECH_STACK.map((item) => (
+                <li key={item.label}>
+                  <StackIcon
+                    name={item.icon}
+                    label={item.label}
+                    title={item.label}
+                    className="stack-icon"
+                  />
+                </li>
               ))}
             </ul>
-            <p className="approach-note">Project assistant planned for a later phase.</p>
           </div>
         </Reveal>
 
@@ -196,6 +216,41 @@ export function HomePage({ manifest }: { manifest: PublicManifest }) {
             ))}
           </ol>
         </div>
+      </section>
+
+      <section
+        id="contact"
+        className="page-section"
+        aria-labelledby="contact-heading"
+        tabIndex={-1}
+      >
+        <Reveal>
+          <p className="contact-eyebrow" data-reveal-item="0">
+            HAVE A PROJECT IN MIND?
+          </p>
+          <ParallaxHeading as="h2" id="contact-heading" data-reveal-item="1">
+            Let&apos;s build something meaningful.
+          </ParallaxHeading>
+          <p className="contact-intro" data-reveal-item="2">
+            Have an idea, an opportunity, or a problem worth solving? I&apos;d be glad to hear about
+            it. Send me a message and let&apos;s start a conversation.
+          </p>
+        </Reveal>
+        <Reveal>
+          <div data-reveal-item="0">
+            <ContactForm />
+          </div>
+          <div className="contact-secondary" data-reveal-item="1">
+            <a className="footer-icon-link" href={profile.github}>
+              <StackIcon name="github" />
+              GitHub
+            </a>
+            <a className="footer-icon-link" href={`mailto:${profile.email}`}>
+              <GmailGlyph />
+              {profile.email}
+            </a>
+          </div>
+        </Reveal>
       </section>
     </article>
   );

@@ -32,8 +32,11 @@ export function createCardMaterials(texture: THREE.Texture | null): THREE.Materi
   });
   const front = new THREE.MeshStandardMaterial({
     map: texture ?? null,
-    roughness: 0.8,
-    // Dielectric on purpose: metalness would tint and darken the photo.
+    // Refinement D4: the front face is the portrait the camera sees through
+    // the whole front-facing entrance, so it carries a stronger sheen (0.55)
+    // for the key-light highlight. Dielectric on purpose: metalness would
+    // tint and darken the photo.
+    roughness: 0.55,
     metalness: 0,
     alphaTest: 0.5,
   });

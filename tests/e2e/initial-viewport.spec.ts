@@ -9,10 +9,10 @@ import { expect, test, type Page } from '@playwright/test';
  * scrolling are untouched (covered by their own suites).
  */
 
-const PAUSE_BUTTON = /Pause animations|Resume animations|Reduced motion on/;
+const MOTION_SWITCH = 'Animation toggle';
 
 async function waitForHydration(page: Page) {
-  await expect(page.getByRole('button', { name: PAUSE_BUTTON })).toBeVisible();
+  await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeVisible();
 }
 
 /** Load-time geometry and reveal states, read in one pass. */
@@ -135,10 +135,7 @@ test.describe('desktop', () => {
       'data-reveal',
       /playing|played/,
     );
-    await expect(waveOf(page, '.approach-introduction')).toHaveAttribute(
-      'data-reveal',
-      'pending',
-    );
+    await expect(waveOf(page, '.approach-introduction')).toHaveAttribute('data-reveal', 'pending');
     // The staggered cascade settles into the readable final state.
     await expect(headingWave).toHaveAttribute('data-reveal', 'played', { timeout: 5000 });
     await expect(waveOf(page, '#workflow-heading')).toHaveAttribute('data-reveal', 'pending');
@@ -176,9 +173,7 @@ test.describe('mobile', () => {
 test.describe('reduced motion', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
-  test('below-fold content stays fully readable without any reveal animation', async ({
-    page,
-  }) => {
+  test('below-fold content stays fully readable without any reveal animation', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await waitForHydration(page);
@@ -191,8 +186,6 @@ test.describe('reduced motion', () => {
     await expect(heading).toBeVisible();
     // No reveal cascade and no parallax depth layer under reduced motion:
     // the heading sits at its natural, fully opaque position.
-    await expect
-      .poll(async () => heading.evaluate((el) => getComputedStyle(el).opacity))
-      .toBe('1');
+    await expect.poll(async () => heading.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
   });
 });

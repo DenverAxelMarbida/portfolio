@@ -21,19 +21,31 @@ import { expect, test, type Page } from '@playwright/test';
  */
 
 const ORIGIN = 'http://127.0.0.1:4173';
-const PAUSE_BUTTON = /Pause animations|Resume animations|Reduced motion on/;
+const MOTION_SWITCH = 'Animation toggle';
 
 /** Heading + adjacent content pairs addressed by visible content, in both the
  * pre-refinement and refined DOM (so RED runs measure the live defect). */
 const PAIRS = [
-  { name: 'projects-heading', heading: '#projects-heading', content: '.projects-grid > [data-reveal]' },
-  { name: 'approach-overview-heading', heading: '#approach-heading', content: '.approach-overview p' },
-  { name: 'capabilities-heading', heading: '.approach-capabilities h3', content: '.approach-capabilities p' },
+  {
+    name: 'projects-heading',
+    heading: '#projects-heading',
+    content: '.projects-grid > [data-reveal]',
+  },
+  {
+    name: 'approach-overview-heading',
+    heading: '#approach-heading',
+    content: '.approach-overview p',
+  },
+  {
+    name: 'capabilities-heading',
+    heading: '.approach-capabilities h3',
+    content: '.approach-capabilities p',
+  },
   { name: 'workflow-heading', heading: '.approach-workflow h3', content: '.workflow-list li' },
 ] as const;
 
 async function waitForHydration(page: Page) {
-  await expect(page.getByRole('button', { name: PAUSE_BUTTON })).toBeVisible();
+  await expect(page.getByRole('switch', { name: MOTION_SWITCH })).toBeVisible();
 }
 
 /** Reader-pace scroll: a glance with pauses, like a person reading. */
@@ -157,7 +169,7 @@ test.describe('heading spacing stability in both scroll directions (CP7 T4 final
     });
   }
 
-  test('the final section (contact) heading keeps constant spacing in both directions', async ({
+  test('the footer identity bar keeps constant block spacing in both directions', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -167,24 +179,45 @@ test.describe('heading spacing stability in both scroll directions (CP7 T4 final
     await readerScroll(page, 60);
     await page.waitForTimeout(900);
 
-    const gapAt = async () => {
+    // Block-to-block offsets (identity → meta → motion), measured after the
+    // footer is brought to the same viewport position each time. Row layout
+    // at 1280px: the offsets are horizontal and must not drift with scroll
+    // direction or reveal state.
+    const offsetsAt = async () => {
       await page.evaluate(() => {
-        const h2 = document.querySelector('.site-footer h2')!;
-        const top = h2.getBoundingClientRect().top;
+        const identity = document.querySelector('.site-footer .footer-identity')!;
+        const top = identity.getBoundingClientRect().top;
         window.scrollTo({ top: window.scrollY + top - 300, behavior: 'instant' });
       });
       await page.waitForTimeout(350);
       return page.evaluate(() => {
-        const h2 = document.querySelector('.site-footer h2')!.getBoundingClientRect();
-        const links = document.querySelector('.site-footer .footer-links')!.getBoundingClientRect();
-        return +(links.top - h2.bottom).toFixed(2);
+        const rect = (selector: string) =>
+          document.querySelector(`.site-footer ${selector}`)!.getBoundingClientRect();
+        const identity = rect('.footer-identity');
+        const meta = rect('.footer-meta');
+        const motion = rect('.footer-motion');
+        return {
+          identityToMetaX: +(meta.left - identity.right).toFixed(2),
+          metaToMotionX: +(motion.left - meta.right).toFixed(2),
+          metaTopOffset: +(meta.top - identity.top).toFixed(2),
+          motionTopOffset: +(motion.top - identity.top).toFixed(2),
+        };
       });
     };
-    const landing = await gapAt();
-    const up = await gapAt();
-    const down = await gapAt();
-    expect(Math.abs(up - landing), 'contact spacing stable scrolling up').toBeLessThanOrEqual(1);
-    expect(Math.abs(down - landing), 'contact spacing stable scrolling down').toBeLessThanOrEqual(1);
+    const landing = await offsetsAt();
+    // Explicit expected relationships, not absolutes: the blocks sit left to
+    // right with positive gaps between them.
+    expect(landing.identityToMetaX, 'meta sits right of identity').toBeGreaterThan(0);
+    expect(landing.metaToMotionX, 'motion sits right of meta').toBeGreaterThan(0);
+    const up = await offsetsAt();
+    const down = await offsetsAt();
+    for (const key of Object.keys(landing) as (keyof typeof landing)[]) {
+      expect(Math.abs(up[key] - landing[key]), `${key} stable scrolling up`).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(down[key] - landing[key]),
+        `${key} stable scrolling down`,
+      ).toBeLessThanOrEqual(1);
+    }
   });
 
   test('anchor navigation lands with direction-stable spacing (no ramp re-engagement on later up-scroll)', async ({
@@ -212,9 +245,15 @@ test.describe('heading spacing stability in both scroll directions (CP7 T4 final
         if (!layer) throw new Error('missing parallax layer');
         const layout = heading.getBoundingClientRect();
         const visual = layer.getBoundingClientRect();
-        const card = document.querySelector('.projects-grid > [data-reveal]')!.getBoundingClientRect();
+        const card = document
+          .querySelector('.projects-grid > [data-reveal]')!
+          .getBoundingClientRect();
         return {
-          ty: Number(getComputedStyle(layer).transform.match(/matrix\(([^)]+)\)/)?.[1]?.split(',')[5] ?? 0),
+          ty: Number(
+            getComputedStyle(layer)
+              .transform.match(/matrix\(([^)]+)\)/)?.[1]
+              ?.split(',')[5] ?? 0,
+          ),
           drift: +(card.top - visual.bottom - (card.top - layout.bottom)).toFixed(2),
         };
       });
@@ -227,8 +266,14 @@ test.describe('heading spacing stability in both scroll directions (CP7 T4 final
     await page.waitForTimeout(300);
     const afterDown = await gapAt();
 
-    expect(Math.abs(afterUp.drift), 'spacing drift scrolling up after anchor landing').toBeLessThanOrEqual(1);
-    expect(Math.abs(afterDown.drift), 'spacing drift scrolling down after anchor landing').toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(afterUp.drift),
+      'spacing drift scrolling up after anchor landing',
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(afterDown.drift),
+      'spacing drift scrolling down after anchor landing',
+    ).toBeLessThanOrEqual(1);
     // The upward move must not re-engage the ramp at the new position.
     expect(afterUp.ty, 'parallax layer stays settled scrolling up').toBeLessThanOrEqual(1);
     expect(landed.ty, 'parallax layer settles once entry completes').toBeLessThanOrEqual(2);
@@ -248,7 +293,9 @@ test.describe('heading spacing stability in both scroll directions (CP7 T4 final
     for (const pair of PAIRS) {
       await centerHeading(page, pair.heading);
       const sample = await measure(page, pair.heading, pair.content);
-      expect(sample.transform, `${pair.name}: no parallax transform under reduced motion`).toBe('none');
+      expect(sample.transform, `${pair.name}: no parallax transform under reduced motion`).toBe(
+        'none',
+      );
       expect(
         Math.abs(sample.visualGap - sample.layoutGap),
         `${pair.name}: visual gap equals layout gap`,
@@ -264,7 +311,9 @@ test.describe('heading spacing stability in both scroll directions (CP7 T4 final
     }
   });
 
-  test('a paused session keeps every heading at its natural state scrolling up', async ({ page }) => {
+  test('a paused session keeps every heading at its natural state scrolling up', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(ORIGIN + '/');
     await waitForHydration(page);
@@ -273,8 +322,10 @@ test.describe('heading spacing stability in both scroll directions (CP7 T4 final
     await page.waitForTimeout(900);
 
     // Pause in place at the footer (focus + Enter, like the accepted CP7 E-2 test).
-    const pauseButton = page.getByRole('button', { name: 'Pause animations' });
-    await pauseButton.evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
+    const motionSwitch = page.getByRole('switch', { name: MOTION_SWITCH });
+    await motionSwitch.evaluate((element) =>
+      (element as HTMLElement).focus({ preventScroll: true }),
+    );
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
 
@@ -289,8 +340,9 @@ test.describe('heading spacing stability in both scroll directions (CP7 T4 final
     }
 
     // Resume; spacing must stay natural too (the latch survives the pause).
-    const resumeButton = page.getByRole('button', { name: 'Resume animations' });
-    await resumeButton.evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
+    await motionSwitch.evaluate((element) =>
+      (element as HTMLElement).focus({ preventScroll: true }),
+    );
     await page.keyboard.press('Enter');
     await page.waitForTimeout(400);
     for (const pair of PAIRS) {

@@ -203,8 +203,11 @@ describe('lanyard3d free motion', () => {
       }
     }
     expect(settledAtFrame).toBeGreaterThanOrEqual(0);
-    expect(settledAtFrame).toBeGreaterThan(60 * 3.5); // includes the showcase
-    expect(settledAtFrame).toBeLessThan(60 * 6);
+    // Refinement D: no showcase hold — the drop, arrest and settle blend
+    // finish well under 3.5s, but the fall itself still takes a real second
+    // of simulated time.
+    expect(settledAtFrame).toBeGreaterThan(60);
+    expect(settledAtFrame).toBeLessThan(60 * 3.5);
     expect(state).toEqual(createLanyard3dRestState(CONFIG));
     // It stays settled — rest must be a true fixed point of the frame loop,
     // not a limit cycle: stepping the settled state must return the exact
@@ -293,27 +296,35 @@ describe('lanyard3d gravity drop (CP7 Refinement B)', () => {
     const m = simulate();
     // Genuine gravity drop: far above the 97 px lateral-swing baseline, and
     // the fall starts visually above the rest pose (partially off-hero).
-    expect(m.dropPx).toBeGreaterThan(200);
+    // Refinement D: the front-facing spawn (yaw 0) measures 193 px — the
+    // card plane no longer leans away, so its center starts a touch lower.
+    expect(m.dropPx).toBeGreaterThan(180);
     expect(m.dropPx).toBeLessThan(320); // stays a hero-scale entrance
-    // Gravity accelerates the fall to a real speed (≥ 1000 px/s) before the
-    // taut strap catches it.
-    expect(m.peakVyPx).toBeLessThan(-1000);
-    // Restrained overshoot: the arrest carries the card only ~18 px past rest
-    // (≈4.5% of the 388 px card), then damping pulls it back.
+    // Gravity accelerates the fall to a real speed (≥ 800 px/s) before the
+    // taut strap catches it. Refinement D removed the showcase gravity
+    // boost, so the peak is 948 px/s instead of the boosted ~1900.
+    expect(m.peakVyPx).toBeLessThan(-800);
+    // Restrained overshoot: the arrest carries the card past rest (0.4 px),
+    // then damping pulls it back — nowhere near the 25 px restraint line.
     expect(m.overshootPx).toBeGreaterThan(0);
     expect(m.overshootPx).toBeLessThan(25);
     // No teleport or rigid-body reset anywhere in the entrance: the largest
     // single-frame center step stays far below the 245 px average fall frame.
     expect(m.maxStepPx).toBeLessThan(40);
-    // A faster reference drop permits greater acceleration but still spreads
-    // the arrest across frames instead of removing all speed in one frame.
+    // The arrest is spread across frames instead of removing all speed in
+    // one frame (bounded relative to the peak the fall actually reaches).
     expect(m.maxFrameAccelPx).toBeLessThan(Math.abs(m.peakVyPx) * 60 * 0.9);
   });
 
-  test('the entrance starts turned and the showcase crosses both side views continuously', () => {
+  test('the entrance opens foreshortened and front-facing, then settles continuously', () => {
     const spawn = frameAnglesDeg(createLanyard3dDropState(DESKTOP));
-    expect(Math.abs(spawn.yaw)).toBeGreaterThan(35);
-    expect(Math.abs(spawn.yaw)).toBeLessThan(70);
+    // Refinement D: no spawn yaw — the card starts front-facing. The
+    // normal-azimuth convention measures 13.9° here because roll 12° tips
+    // the normal sideways while pitch −50° foreshortens it (atan2(sin50·
+    // sin12, cos50) = 13.9 — a tip artifact, never a turn-away): the face
+    // normal still points 64% at the camera (the old 52° spawn managed
+    // only 40%). Foreshortened by pitch, tipped by roll.
+    expect(Math.abs(spawn.yaw)).toBeLessThan(20);
     expect(Math.abs(spawn.pitch)).toBeGreaterThan(40);
     expect(Math.abs(spawn.roll)).toBeGreaterThan(8);
 
@@ -330,22 +341,26 @@ describe('lanyard3d gravity drop (CP7 Refinement B)', () => {
       maxAbsYaw = Math.max(maxAbsYaw, Math.abs(yaw));
       prevYaw = yaw;
     }
-    expect(maxAbsYaw).toBeGreaterThan(170);
+    // Stays front-facing through the whole drop and swing; the settle blend
+    // hands off to the exact front-facing rest pose.
+    expect(maxAbsYaw).toBeLessThan(30);
     expect(maxStepDeg).toBeLessThan(36);
     expect(state).toEqual(createLanyard3dRestState(DESKTOP));
   });
 
   test('the card shows visible X/Y/Z rotation and a restrained pendulum', () => {
     const m = simulate();
-    expect(m.maxYaw).toBeGreaterThan(170);
+    // Front-facing throughout: yaw stays inside a small drift band.
+    expect(m.maxYaw).toBeLessThan(30);
     // Pitch and roll oscillate under tension — all three axes move.
     expect(m.maxPitch).toBeGreaterThan(5);
     expect(m.maxRoll).toBeGreaterThan(6);
     // The foreshortened spawn extends toward the right, as in the reference.
     expect(m.maxCxPx).toBeGreaterThan(25);
     expect(m.maxCxPx).toBeLessThan(260);
-    expect(m.settleMs).toBeGreaterThan(3500);
-    expect(m.settleMs).toBeLessThan(6000);
+    // Without the showcase hold the drop settles in a much shorter band.
+    expect(m.settleMs).toBeGreaterThan(1000);
+    expect(m.settleMs).toBeLessThan(3500);
     expect(m.final).toEqual(createLanyard3dRestState(DESKTOP));
   });
 
@@ -356,7 +371,9 @@ describe('lanyard3d gravity drop (CP7 Refinement B)', () => {
     let state = createLanyard3dDropState(MOBILE);
     const restCenter = cardCenter(createLanyard3dRestState(MOBILE));
     const start = cardCenter(state);
-    expect(start.y - restCenter.y).toBeGreaterThan(0.3);
+    // Refinement D: the front-facing spawn geometry measures 0.294 world
+    // (was 0.31 with the turned spawn) — still a clear start above rest.
+    expect(start.y - restCenter.y).toBeGreaterThan(0.28);
     expect(start.y - restCenter.y).toBeLessThan(0.45);
     expect(state.rope[0]!.position).toEqual({ x: 0, y: 0, z: 0 });
     expect(maxRopeStretch(state, MOBILE)).toBeLessThan(1e-9);

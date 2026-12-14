@@ -5,7 +5,7 @@
   "displayName": "BistroBuddies App",
   "headline": "Simplifying Coffee Ordering and Business Operations",
   "headlineKind": "intended-outcome",
-  "summary": "Mobile coffee ordering and business operations.",
+  "summary": "A mobile coffee ordering app covering the customer journey from splash screen and Google sign-in through menu browsing and product details with size options, alongside the shop-side operations around it. The preview walks through the home, product detail, login, and splash screens.",
   "problem": null,
   "proposedSolution": null,
   "intendedOutcomes": [],
