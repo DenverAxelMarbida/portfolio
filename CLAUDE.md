@@ -6,15 +6,18 @@ Developer. React 19 + Vite 8 + Tailwind CSS v4, prerendered SSR-style via
 (`package.json:6-10`). Windows workspace: `D:\VScode codes\portfolio`.
 
 Authority order: this file → plan
-`docs/superpowers/plans/2026-12-09-contact-footer-scrollbar.md` → specs in
+`docs/superpowers/plans/2026-12-14-refinement-f.md` (current; the
+2026-12-09 contact-footer-scrollbar plan is history, Refinement E closed
+and committed as `a0abe26`) → specs in
 `docs/superpowers/specs/` → ledgers in `.superpowers/sdd/`. When they
 conflict, the ledger's latest entry wins; update it, do not guess.
 
 ## Hard rules (non-negotiable)
 
-1. **Never commit.** HEAD is pinned at `a5b8987`; the tree is intentionally
+1. **Never commit.** HEAD is pinned at `a0abe26` (Refinement E commit; was
+   `a5b8987` until 2026-12-14); the tree is intentionally
    dirty and `git diff --cached` must stay empty. After every step verify
-   `git rev-parse --short HEAD` = `a5b8987` and `git diff --cached --stat`
+   `git rev-parse --short HEAD` = `a0abe26` and `git diff --cached --stat`
    is empty. No `git clean`, reset, stash-pop, or clone in transit — the
    dirty tree IS the work product.
 2. **Owner acceptance gate per task.** Each task ends with the owner
@@ -47,7 +50,29 @@ conflict, the ledger's latest entry wins; update it, do not guess.
 | `npm run lint`          | ESLint, `--max-warnings=0`                    |
 | `npm run content:check` | Validates 4 records in `content/`             |
 
-## Current state (2026-12-13)
+## Refinement F (started 2026-12-14) — current queue
+
+Owner-approved plan: `docs/superpowers/plans/2026-12-14-refinement-f.md`;
+ledger `.superpowers/sdd/2026-12-14-refinement-f/progress.md`. Strict order,
+owner gate after each: **0** baseline+docs (done) · **1/1b/1c/1d** glass tokens
+then glassmorphism; 1b and 1c were owner-rejected, **1d** (original grey
+background, no cursor glare, neon edge lighting per the owner's pasted spec:
+dim gradient ring, travelling highlights, outer glow, faint diagonal sweep,
+hover brightens; glass footer, mobile menu sheet) implemented 2026-12-14,
+approved · **2** header+hero layout (scrollspy, hero CTAs; constellation
+move rejected and reverted; implemented 2026-12-14, awaiting owner gate) · **3** media-first bento project cards (implemented
+2026-12-14; owner rework applied: monochrome theme, no blue accent, button-only card link; awaiting owner gate) ·
+**4** content model + drafted case studies (implemented 2026-12-15,
+awaiting owner edits + gate; never invent metrics/links/dates) · **5** case-study page [subagent] · **6** approach +
+contact polish · **6b** responsive consistency pass at 320/375/768/1024/1440
+(owner requirement for every task) · **7** lanyard full-3D physics [subagent] · **8** lanyard
+ribbon strap/hardware/badge front+back [subagent] · **9** full gates + final
+report. Baseline: vitest 247/247; JS 123.8/130.0, CSS 7.8/10.0, deferred
+241.1/250.0 (only ~9 KB headroom — no Rapier/wasm), total 392.8/400.0.
+Raising any budget needs owner approval. Owner reference images/videos in
+the repo root are untracked owner material — leave them alone.
+
+## Earlier state (2026-12-13, Refinement E — all closed)
 
 - Refinement E Tasks 1–7 closed and owner-accepted. Task 8b closed
   (hero GitHub icon + footer CTAs), superseded in part by Tasks 13/14.
@@ -103,7 +128,7 @@ inline for 9b-smooth/10/14; owner gate after every task regardless.
 
 Deterministic, A/B-proven pre-existing: `motion.spec` reveals/transitions
 titles at `:2059`, `:2871`, `:2967`; `progressive-block-reveals` (~:199);
-`reveal-visibility` (~:183). Flakes: `motion.spec:2191` (load-sensitive),
+`reveal-visibility` (~:183). Flakes: `reveal-stagger.spec:127`, `navigation.spec` overlay-scrollbar tests, `progressive-block-reveals:162` (all load-sensitive, pass alone, 2026-12-14), `motion.spec:2191` (load-sensitive),
 `constellation.spec.ts:307` (A/B-proven flaky both ways). If a full run
 fails ONLY these, the run is green. Anything else is a regression.
 

@@ -570,3 +570,141 @@ test.describe('remeasure after viewport resize', () => {
     expectAligned(await margins(), 'mobile after drag');
   });
 });
+
+test.describe('true 3D drag (Refinement F T7)', () => {
+  test('an edge grab spins the badge in depth, then it settles front-facing', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto('/?lanyard=3d');
+    await waitForHydration(page);
+    await waitFor3dReady(page);
+    const shell = page.locator('.profile-card-shell');
+    await expect(shell).toHaveAttribute('data-profile-phase', 'idle', { timeout: 20_000 });
+    await installPoseRecorder(page);
+
+    const box = await page.locator('.profile-card-3d-hit').boundingBox();
+    expect(box).not.toBeNull();
+    // Grab near the right edge, mid-height, and sweep sideways.
+    const x = box!.x + box!.width * 0.9;
+    const y = box!.y + box!.height * 0.4;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 90, y - 20, { steps: 10 });
+    await page.mouse.up();
+
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            Math.max(
+              0,
+              ...window.__poseRec.samples.map((s) => Math.abs(Number(s.pose.split(',')[3]))),
+            ),
+          ),
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThan(30);
+
+    await expect(shell).toHaveAttribute('data-profile-phase', 'idle', { timeout: 60_000 });
+    const rest = await page.locator('.profile-card-lanyard3d').getAttribute('data-lanyard-pose');
+    expect(Math.abs(Number(rest!.split(',')[3]))).toBeLessThan(1);
+  });
+});
+
+test.describe('click to flip and pull (Refinement F T8b)', () => {
+  const pose = async (page: Page, part: number) =>
+    Number(
+      (await page.locator('.profile-card-lanyard3d').getAttribute('data-lanyard-pose'))!.split(',')[
+        part
+      ],
+    );
+
+  async function ready(page: Page) {
+    await page.goto('/?lanyard=3d');
+    await waitForHydration(page);
+    await waitFor3dReady(page);
+    await expect(page.locator('.profile-card-shell')).toHaveAttribute(
+      'data-profile-phase',
+      'idle',
+      {
+        timeout: 20_000,
+      },
+    );
+  }
+
+  const idle = (page: Page) =>
+    expect(page.locator('.profile-card-shell')).toHaveAttribute('data-profile-phase', 'idle', {
+      timeout: 60_000,
+    });
+
+  const hitCenter = async (page: Page) => {
+    const box = (await page.locator('.profile-card-3d-hit').boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+
+  test('a click flips to the back and a second click flips to the front', async ({ page }) => {
+    test.setTimeout(120_000);
+    await ready(page);
+    const { x, y } = await hitCenter(page);
+    await page.mouse.click(x, y);
+    await expect
+      .poll(async () => Math.abs(await pose(page, 3)), { timeout: 30_000 })
+      .toBeGreaterThan(178);
+    await idle(page);
+    await page.mouse.click(x, y);
+    await expect
+      .poll(async () => Math.abs(await pose(page, 3)), { timeout: 30_000 })
+      .toBeLessThan(2);
+  });
+
+  test('a pull stretches down, bounces above rest on release, and does not flip', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await ready(page);
+    const restY = await pose(page, 1);
+    await installPoseRecorder(page);
+    const { x, y } = await hitCenter(page);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 140, { steps: 8 });
+    await expect.poll(() => pose(page, 1), { timeout: 20_000 }).toBeLessThan(restY - 0.08);
+    await page.mouse.up();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            Math.max(...window.__poseRec.samples.map((s) => Number(s.pose.split(',')[1]))),
+          ),
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(restY + 0.01);
+    await idle(page);
+    expect(Math.abs(await pose(page, 3))).toBeLessThan(2);
+  });
+
+  test('the keyboard button flips the card', async ({ page }) => {
+    test.setTimeout(90_000);
+    await ready(page);
+    const button = page.getByRole('button', { name: 'Flip ID card' });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(async () => Math.abs(await pose(page, 3)), { timeout: 30_000 })
+      .toBeGreaterThan(178);
+  });
+
+  test('with animation off a click still swaps faces', async ({ page }) => {
+    await ready(page);
+    await page.getByRole('switch', { name: MOTION_SWITCH }).click();
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await expect(page.locator('.profile-card-shell')).toHaveAttribute(
+      'data-profile-phase',
+      /idle|static/,
+    );
+    const { x, y } = await hitCenter(page);
+    await page.mouse.click(x, y);
+    await expect
+      .poll(async () => Math.abs(await pose(page, 3)), { timeout: 10_000 })
+      .toBeGreaterThan(178);
+  });
+});

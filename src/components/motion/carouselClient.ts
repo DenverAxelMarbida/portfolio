@@ -400,7 +400,7 @@ export function activateCarousel(root: HTMLElement, config: CarouselConfig): Car
   root.addEventListener('keydown', onRootKeyDown);
   root.addEventListener('dragstart', onDragStart);
 
-  root.dataset.carouselFit = 'contain';
+  root.dataset.carouselFit = 'cover';
   render(0);
 
   return {

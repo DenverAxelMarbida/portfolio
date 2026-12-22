@@ -189,14 +189,16 @@ describe('schema', () => {
     const html = await text(root, 'dist/projects/saklolo161/index.html');
     for (const value of [
       'Synthetic fixture claim',
-      'Intended outcomes',
-      'Contributions',
       'Technologies',
       'Architecture',
-      'Fixture source',
+      'Docs',
       '/media/projects/test/diagram.png',
     ])
       expect(html).toContain(value);
+    // Owner rework (F T4): evidence sources, outcomes, contributions and
+    // repositories are no longer rendered on the detail page.
+    for (const value of ['Fixture source', 'Intended outcomes', 'Contributions', 'Repositories'])
+      expect(html).not.toContain(value);
   });
 
   test('rejects missing files, incorrect dimensions and media symlink escape', async () => {
@@ -243,6 +245,21 @@ test('initial records contain exactly the four authorized preliminary publicatio
   expect((await readdir('content/projects')).sort()).toEqual(
     slugs.map((slug) => `${slug}.json`).sort(),
   );
+  const expectedRole: Record<string, string> = {
+    saklolo161:
+      'Lead Full-Stack Developer and Project Manager for the backend, Website and Mobile App interface of the project',
+    'bistrobuddies-app': 'Lead Full-Stack Developer and Project Manager',
+    'bistrobuddies-promo': 'Lead Full-Stack Developer',
+    'erp-quotation-migrator': 'Lead Full-Stack Developer and Project Manager',
+  };
+  const expectedLive: Record<string, string[]> = {
+    'bistrobuddies-promo': ['https://bistrobuddies-promo.vercel.app/'],
+    'erp-quotation-migrator': ['https://quotation-web-jdchp.vercel.app/'],
+  };
+  const expectedApk: Record<string, string[]> = {
+    saklolo161: ['/media/projects/saklolo161/saklolo161.apk'],
+    'bistrobuddies-app': ['/media/projects/bistrobuddies-app/bistrobuddies.apk'],
+  };
   const approvedScreenshotOrder: Record<string, number[]> = {
     saklolo161: [3, 2, 4, 1],
     'bistrobuddies-app': [3, 4, 2, 1],
@@ -257,14 +274,24 @@ test('initial records contain exactly the four authorized preliminary publicatio
       displayOrder: index,
       featured: true,
       projectStatus: 'unknown',
-      technologies: [],
+      year: 2026,
       contributions: [],
+      intendedOutcomes: [],
       verifiedOutcomes: [],
       repositories: [],
-      liveDemos: [],
-      apkDownloads: [],
       architecture: null,
     });
+    // Owner rework (F T4): facts from the owner, technologies from the scan.
+    const fields = record as {
+      role: string;
+      technologies: { name: string }[];
+      liveDemos: { url: string }[];
+      apkDownloads: { url: string; version: null; sha256: null }[];
+    };
+    expect(fields.role).toBe(expectedRole[slug]);
+    expect(fields.technologies.length).toBeGreaterThanOrEqual(5);
+    expect(fields.liveDemos.map((link) => link.url)).toEqual(expectedLive[slug] ?? []);
+    expect(fields.apkDownloads.map((link) => link.url)).toEqual(expectedApk[slug] ?? []);
     // CP5-S: the owner-approved screenshots in their approved order, each
     // citing the project's owner-brief evidence.
     const screenshots = (record as { screenshots?: unknown[] }).screenshots;
@@ -274,10 +301,15 @@ test('initial records contain exactly the four authorized preliminary publicatio
         (entry) => entry.assetPath,
       ),
     ).toEqual(approvedOrder.map((n) => `projects/${slug}/${n}.png`));
-    for (const entry of screenshots as { caption: null; evidenceIds: string[] }[]) {
-      expect(entry.caption).toBeNull();
+    // F T4: drafted captions replace the earlier null captions.
+    for (const entry of screenshots as { caption: string | null; evidenceIds: string[] }[]) {
+      expect(typeof entry.caption).toBe('string');
       expect(entry.evidenceIds).toEqual(['owner-brief']);
     }
+    // F T4: the drafted case study stays marked as a draft for the owner, and
+    // keeps its drafted copy flagged (the owner's facts are pinned above).
+    expect((record as { authorNotes: string }).authorNotes.startsWith('DRAFT')).toBe(true);
+    expect((record as { features: unknown[] }).features).toHaveLength(4);
   }
   await run(resolve('.'), 'scripts/content/generate.ts', 'check');
   const { validateContent, publicManifest } = await import('../../scripts/content/generate');

@@ -62,7 +62,8 @@ test('header and footer expose real destinations and verified contacts', async (
   await expect(footerGithub).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(footerGithub.locator('svg')).toHaveCount(1);
   await expect(footer.getByRole('switch', { name: 'Animation toggle' })).toHaveCount(1);
-  await expect(page.getByText('Get in touch')).toHaveCount(0);
+  // F2: the hero now has a "Get in touch" action; the footer still must not.
+  await expect(footer.getByText('Get in touch')).toHaveCount(0);
 });
 
 test('keyboard navigation follows the visual order with visible focus', async ({ page }) => {
@@ -136,7 +137,7 @@ test('mobile navigation remains native and readable without JavaScript', async (
     await expect(primary.getByRole('link', { name: 'Contact' })).toBeVisible();
     await primary.getByRole('link', { name: 'Projects' }).click();
     await expect(page).toHaveURL(/#projects$/);
-    await expect(page.getByRole('heading', { name: 'Project previews' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Projects I built' })).toBeVisible();
     await expect(page.locator('#contact').getByRole('link', { name: email })).toBeVisible();
     await expect(page.locator('#contact').getByRole('link', { name: 'GitHub' })).toHaveAttribute(
       'href',
@@ -187,7 +188,7 @@ test('header navigation works from a project detail page', async ({ page }) => {
     .getByRole('link', { name: 'Projects' })
     .click();
   await expect(page).toHaveURL(/\/#projects$/);
-  await expect(page.getByRole('heading', { name: 'Project previews' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Projects I built' })).toBeVisible();
 });
 
 test('not-found page keeps the shared navigation and a real home destination', async ({ page }) => {
@@ -506,8 +507,16 @@ test('nav links grow a center-out underline and fade to white without a backgrou
     .toBe('rgb(255, 255, 255)');
   // Center-out underline: both half-bars grow, anchored at the center.
   await expect
-    .poll(() => link.evaluate((el) => Number.parseFloat(getComputedStyle(el, '::before').width)))
-    .toBeGreaterThan(0);
+    .poll(() =>
+      link.evaluate(
+        (el) =>
+          Math.abs(
+            Number.parseFloat(getComputedStyle(el, '::before').width) -
+              (0.25 * (el.getBoundingClientRect().width - 24) + 12),
+          ) < 1,
+      ),
+    )
+    .toBe(true);
   const bars = await link.evaluate((el) => ({
     beforeWidth: Number.parseFloat(getComputedStyle(el, '::before').width),
     afterWidth: Number.parseFloat(getComputedStyle(el, '::after').width),
@@ -524,11 +533,17 @@ test('nav links grow a center-out underline and fade to white without a backgrou
   expect(bars.afterWidth, 'both halves grow').toBeGreaterThan(0);
   expect(bars.beforeRight, 'left half anchored right-of-center').toBe('50%');
   expect(bars.afterLeft, 'right half anchored left-of-center').toBe('50%');
-  expect(Math.abs(bars.beforeWidth - bars.linkWidth / 2)).toBeLessThanOrEqual(1);
-  expect(Math.abs(bars.afterWidth - bars.linkWidth / 2)).toBeLessThanOrEqual(1);
+  // F5f: each half is 25% of the content width + 12px (shorter than the link), never longer.
+  const half = 0.25 * (bars.linkWidth - 24) + 12;
+  expect(Math.abs(bars.beforeWidth - half)).toBeLessThanOrEqual(1);
+  expect(Math.abs(bars.afterWidth - half)).toBeLessThanOrEqual(1);
+  expect(bars.beforeWidth + bars.afterWidth, 'the rule is shorter than the link').toBeLessThan(
+    bars.linkWidth,
+  );
   expect(bars.beforeTransition, 'the bar animates').toContain('width');
   expect(bars.linkTransition, 'the text color animates').toContain('color');
-  expect(bars.linkTransition, 'no background transition remains').not.toContain('background-color');
+  // F5e: the current-section pill fades, so the link now tweens its background too.
+  expect(bars.linkTransition, 'the pill fades').toContain('background-color');
   // Bar appearance: thin, white, painted by both halves.
   expect(bars.beforeHeight, 'the left half is a 2px rule').toBe('2px');
   expect(bars.afterHeight, 'the right half is a 2px rule').toBe('2px');
@@ -541,7 +556,7 @@ test('nav links grow a center-out underline and fade to white without a backgrou
       link.evaluate((el) =>
         Math.abs(
           Number.parseFloat(getComputedStyle(el, '::before').width) -
-            el.getBoundingClientRect().width / 2,
+            (0.25 * (el.getBoundingClientRect().width - 24) + 12),
         ),
       ),
     )
@@ -582,7 +597,7 @@ test('reduced motion shows the nav underline instantly', async ({ browser }) => 
   }
 });
 
-test('the nav underline bars span the link box and stay centered on hover', async ({ page }) => {
+test('the nav underline is a shorter centered rule on hover', async ({ page }) => {
   await page.goto('/');
   const link = page
     .getByRole('navigation', { name: 'Primary' })
@@ -639,8 +654,16 @@ test('the nav underline bars span the link box and stay centered on hover', asyn
   const barRight = (hover.maxX + 1) / hover.dpr;
   const barCenter = (barLeft + barRight) / 2;
   expect(hover.count, 'bars paint on hover').toBeGreaterThan(0);
-  expect(barLeft, `bar starts at left edge (linkW=${linkW})`).toBeLessThanOrEqual(2);
-  expect(barRight, `bar ends at right edge (linkW=${linkW})`).toBeGreaterThanOrEqual(linkW - 2);
+  // F5f: the rule is shorter than the link: inset 25% of the content width per side.
+  const inset = 0.25 * (linkW - 24);
+  expect(
+    Math.abs(barLeft - inset),
+    `bar starts ${inset}px in (linkW=${linkW})`,
+  ).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(barRight - (linkW - inset)),
+    'bar ends the same distance from the right',
+  ).toBeLessThanOrEqual(2);
   expect(
     Math.abs(barCenter - linkW / 2),
     `bar is centered (center=${barCenter})`,
@@ -712,4 +735,82 @@ test('the overlay scrollbar thumb can be dragged and the track clicked', async (
     [OVERLAY, track.y + 100] as [string, number],
   );
   expect(hit, 'faded strip does not intercept pointer hits').toBe(false);
+});
+
+// Refinement F, Task 2 — header scrollspy and hero layout.
+test('F2: scrollspy marks the nav link of the section in view', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('switch', { name: 'Animation toggle' })).toBeVisible();
+  const primary = page.getByRole('navigation', { name: 'Primary' });
+  await expect(primary.locator('[aria-current]')).toHaveCount(0);
+  for (const [section, label] of [
+    ['projects', 'Projects'],
+    ['approach', 'Approach'],
+    ['contact', 'Contact'],
+  ] as const) {
+    await page.evaluate((id) => document.getElementById(id)!.scrollIntoView(), section);
+    await expect(primary.getByRole('link', { name: label })).toHaveAttribute(
+      'aria-current',
+      'location',
+    );
+    await expect(primary.locator('[aria-current]')).toHaveCount(1);
+  }
+});
+
+test('F2: hero actions are Explore, Get in touch, and an icon-only GitHub link', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const actions = page.locator('.hero-actions');
+  await expect(actions.getByRole('link', { name: 'Explore My Projects' })).toHaveAttribute(
+    'href',
+    '#projects',
+  );
+  await expect(actions.getByRole('link', { name: 'Get in touch' })).toHaveAttribute(
+    'href',
+    '#contact',
+  );
+  const gh = actions.getByRole('link', { name: 'View GitHub' });
+  await expect(gh).toHaveAttribute('target', '_blank');
+  await expect(gh).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(gh).toHaveText('');
+  const contactGh = page.locator('#contact').getByRole('link', { name: 'GitHub' });
+  await expect(contactGh).toHaveAttribute('target', '_blank');
+  await expect(contactGh).toHaveAttribute('rel', 'noopener noreferrer');
+});
+
+test('F5e: the current-section pill fades in on landing and out on returning to the hero', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  const link = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', {
+    name: 'Projects',
+  });
+  const bg = () => link.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await bg()).toBe('rgba(244, 244, 244, 0)');
+  await link.click();
+  // Mid-fade the alpha sits strictly between rest and the settled 0.12.
+  const seen = new Set<string>();
+  for (let i = 0; i < 12; i += 1) {
+    seen.add(await bg());
+    await page.waitForTimeout(30);
+  }
+  await expect(link).toHaveCSS('background-color', 'rgba(244, 244, 244, 0.12)');
+  expect(seen.size, 'the fill was observed in more than one state').toBeGreaterThan(1);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(link).toHaveCSS('background-color', 'rgba(244, 244, 244, 0)');
+});
+
+test('F5f: the toggle caption is the muted grey and the constellation edge is feathered', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const colors = await page.evaluate(() => ({
+    caption: getComputedStyle(document.querySelector('.motion-caption')!).color,
+    muted: getComputedStyle(document.querySelector('.footer-role')!).color,
+    mask: getComputedStyle(document.querySelector('.hero-motif')!).maskImage,
+  }));
+  expect(colors.caption).toBe(colors.muted);
+  expect(colors.mask).toContain('linear-gradient');
 });

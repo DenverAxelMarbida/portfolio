@@ -3,9 +3,12 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { manifest } from '../content/manifest';
 import { useMotionPreferences } from '../components/motion/MotionPreferences';
 import { StartupIndicator } from '../components/motion/StartupIndicator';
@@ -76,12 +79,43 @@ function focusDestination(href: string) {
   });
 }
 
+/** Native anchor on the home page (hash scroll, scrollspy); router link elsewhere so leaving a project page never reloads. */
+function InternalLink({ href, ...props }: ComponentProps<'a'>) {
+  return <Link to={href ?? '/'} {...props} />;
+}
+
 export function SiteLayout({ children }: { children: ReactNode }) {
   const hydrated = useSyncExternalStore(subscribeToHydration, readHydrated, readServerHydrated);
   const mobile = useSyncExternalStore(subscribeToMobile, readMobile, readServerMobile);
   const [open, setOpen] = useState(false);
   const [navAnimated, setNavAnimated] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const { pathname, hash } = useLocation();
+  const navigate = useNavigate();
+  const Anchor = pathname === '/' ? 'a' : InternalLink;
+  const [activeSection, setActiveSection] = useState('');
+
+  // Scrollspy: the nav link of the section crossing the 40–45% viewport band
+  // gets aria-current="location". Re-run per route; only the home page has
+  // the sections, so other routes show none (derived below, not set here).
+  useEffect(() => {
+    const ids = NAVIGATION.map((item) => item.href.split('#')[1]!);
+    const sections = ids.flatMap((id) => document.getElementById(id) ?? []);
+    if (sections.length === 0) return;
+    const visible = new Set<string>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.add(entry.target.id);
+          else visible.delete(entry.target.id);
+        }
+        setActiveSection(ids.find((id) => visible.has(id)) ?? '');
+      },
+      { rootMargin: '-40% 0px -55% 0px' },
+    );
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, [pathname]);
 
   // The animated open/close state is opt-in after hydration: the server
   // renders the menu open (`data-open="true"`, the no-JS native path), so
@@ -105,6 +139,15 @@ export function SiteLayout({ children }: { children: ReactNode }) {
     }
   }
 
+  // On the home page the logo glides back to the hero in place (a plain link would reload).
+  function handleHome(event: MouseEvent<HTMLAnchorElement>) {
+    if (pathname !== '/' || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey)
+      return;
+    event.preventDefault();
+    window.scrollTo({ top: 0 });
+    if (hash) void navigate('/', { replace: true, preventScrollReset: true });
+  }
+
   function handleNavigate(href: string) {
     if (!mobile) return;
     setOpen(false);
@@ -119,12 +162,12 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <header className="site-header" onKeyDown={handleKeyDown}>
         <nav className="site-header-inner" aria-label="Primary">
           <div className="site-header-bar">
-            <a className="brand" href="/" aria-label="Denver.dev home">
+            <Anchor className="brand" href="/" aria-label="Denver.dev home" onClick={handleHome}>
               <span>Denver</span>
               <span className="brand-mark" aria-hidden="true">
                 .dev
               </span>
-            </a>
+            </Anchor>
             <StartupIndicator />
             {showToggle && (
               <button
@@ -151,9 +194,17 @@ export function SiteLayout({ children }: { children: ReactNode }) {
           >
             {NAVIGATION.map((item) => (
               <li key={item.href}>
-                <a href={item.href} onClick={() => handleNavigate(item.href)}>
+                <Anchor
+                  href={item.href}
+                  aria-current={
+                    pathname === '/' && activeSection === item.href.split('#')[1]
+                      ? 'location'
+                      : undefined
+                  }
+                  onClick={() => handleNavigate(item.href)}
+                >
                   {item.label}
-                </a>
+                </Anchor>
               </li>
             ))}
           </ul>

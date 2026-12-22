@@ -24,7 +24,10 @@ const BACK_COLOR = '#171a1e';
  * uses slot 0 for its walls/bevels. Alpha testing keeps the front's cutout in
  * the opaque depth-tested path.
  */
-export function createCardMaterials(texture: THREE.Texture | null): THREE.Material[] {
+export function createCardMaterials(
+  texture: THREE.Texture | null,
+  backTexture: THREE.Texture | null = null,
+): THREE.Material[] {
   const side = new THREE.MeshStandardMaterial({
     color: SIDE_COLOR,
     roughness: 0.72,
@@ -41,9 +44,11 @@ export function createCardMaterials(texture: THREE.Texture | null): THREE.Materi
     alphaTest: 0.5,
   });
   const back = new THREE.MeshStandardMaterial({
-    color: BACK_COLOR,
+    color: backTexture ? '#ffffff' : BACK_COLOR,
+    map: backTexture,
     roughness: 0.7,
-    metalness: 0.45,
+    // Metalness would darken the printed text; keep it for the plain reverse.
+    metalness: backTexture ? 0 : 0.45,
   });
   return [side, side, side, side, front, back];
 }

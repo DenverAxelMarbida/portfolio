@@ -176,10 +176,16 @@ const ProjectFields = z.strictObject({
   liveDemos: z.array(link),
   apkDownloads: z.array(
     link.extend({
-      url: HttpsUrl.refine(
-        (value) => URL.canParse(value) && new URL(value).pathname.endsWith('.apk'),
-        'Expected an APK artifact URL',
-      ),
+      // An HTTPS .apk URL, or an APK served from this site's own /media tree.
+      url: z.union([
+        HttpsUrl.refine(
+          (value) => URL.canParse(value) && new URL(value).pathname.endsWith('.apk'),
+          'Expected an APK artifact URL',
+        ),
+        z
+          .string()
+          .regex(/^\/media\/projects\/[a-z0-9-]+\/[a-z0-9-]+\.apk$/, 'Expected a local APK path'),
+      ]),
       version: text.nullable(),
       sha256: z
         .string()
@@ -189,6 +195,16 @@ const ProjectFields = z.strictObject({
   ),
   screenshots: z.array(image),
   architecture: architecture.nullable(),
+  // Refinement F T4 — case-study fields. All default to empty so a record
+  // without them stays valid; a null/empty field hides its section.
+  category: text.nullable().default(null),
+  year: z.number().int().min(1990).max(2100).nullable().default(null),
+  role: text.nullable().default(null),
+  platforms: z.array(text).default([]),
+  cardOutcome: text.max(160).nullable().default(null),
+  features: z
+    .array(z.strictObject({ title: text, body: text, screenshot: imagePath, evidenceIds: ids }))
+    .default([]),
   featured: z.boolean(),
   displayOrder: z.number().int().nonnegative(),
   publication: z.strictObject({
@@ -209,6 +225,15 @@ export const ProjectSchema = ProjectFields.superRefine((project, ctx) => {
       path: ['statusEvidenceIds'],
       message: 'Non-unknown status needs evidence',
     });
+  const shots = new Set(project.screenshots.map((shot) => shot.assetPath));
+  project.features.forEach((feature, index) => {
+    if (!shots.has(feature.screenshot))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['features', index, 'screenshot'],
+        message: 'A feature must reference one of the project screenshots',
+      });
+  });
   function visit(value: unknown, path: (string | number)[]) {
     if (Array.isArray(value)) {
       value.forEach((item, index) => visit(item, [...path, index]));

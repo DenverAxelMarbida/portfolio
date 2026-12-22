@@ -1,8 +1,10 @@
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import * as THREE from 'three';
+import { invalidate } from '@react-three/fiber';
 import {
   canvasPxToWorld,
+  drawCardBackTexture,
   drawCardTexture,
   LanyardSceneApp,
   measureLanyard3dGeometry,
@@ -12,7 +14,9 @@ import {
 import {
   createLanyard3dDropState,
   createLanyard3dRestState,
+  flipLanyard3d,
   isLanyard3dSettled,
+  lanyard3dCardFrame,
   type Vec3,
 } from './components/motion/lanyard3dPhysics';
 import { CARD_KEY_LIGHT_REST } from './components/motion/cardLighting';
@@ -27,6 +31,8 @@ export interface Lanyard3dBridge {
   resume(): void;
   /** Snap to the exact rest pose and paint it once (hidden/offscreen). */
   settle(): void;
+  /** Turn the badge to its other face. */
+  flip(): void;
   /** Unmount the canvas and release every resource. */
   dispose(): void;
 }
@@ -60,6 +66,7 @@ export function mountLanyard3d(
     state: createLanyard3dDropState(geometry.config),
     dragging: false,
     target: null,
+    grabArm: 0,
     keyLight: { ...CARD_KEY_LIGHT_REST },
     paused: false,
     onFrame: null,
@@ -87,13 +94,16 @@ export function mountLanyard3d(
   hit.className = 'profile-card-3d-hit';
   host.appendChild(hit);
 
-  function buildTexture(): THREE.CanvasTexture {
+  function buildTexture(canvas = drawCardTexture(card)): THREE.CanvasTexture {
     // `flat` tone mapping renders unlit colors as-is; the DOM card's colors
     // are sRGB, so the texture must be flagged accordingly.
-    const next = new THREE.CanvasTexture(drawCardTexture(card));
+    const next = new THREE.CanvasTexture(canvas);
     next.colorSpace = THREE.SRGBColorSpace;
     return next;
   }
+
+  // Text only, so it never needs a rebuild when the portrait loads.
+  const backTexture = buildTexture(drawCardBackTexture(card));
 
   function rebuildTexture() {
     const previous = texture;
@@ -108,11 +118,14 @@ export function mountLanyard3d(
       createElement(LanyardSceneApp, {
         runtime,
         texture,
+        backTexture,
         colors,
         geometryVersion: version,
         paused: runtime.paused,
       }),
     );
+    // A paused canvas draws only on request, and the same props request nothing.
+    if (runtime.paused) invalidate();
   }
 
   // ---- Presentation phases -------------------------------------------------
@@ -165,6 +178,21 @@ export function mountLanyard3d(
 
   let pointerId = -1;
   let grab: Vec3 = { x: 0, y: 0, z: 0 };
+  // A press that barely moves and ends quickly is a click, which flips.
+  let press = { x: 0, y: 0, time: 0, moved: false, side: 1 as 1 | -1 };
+
+  function flip(side: 1 | -1) {
+    if (disposed) return;
+    const { config } = runtime.geometry;
+    if (runtime.paused) {
+      // Animation is off: swap faces in one painted frame.
+      runtime.state = createLanyard3dRestState(config, runtime.state.facing === 1 ? -1 : 1);
+    } else {
+      runtime.state = flipLanyard3d(runtime.state, side);
+      setPhase('settling');
+    }
+    render();
+  }
 
   function pointerWorldPosition(event: PointerEvent): Vec3 | null {
     // The canvas exists by the time the hit proxy is interactable (it is
@@ -178,6 +206,7 @@ export function mountLanyard3d(
   function endDrag() {
     runtime.dragging = false;
     runtime.target = null;
+    runtime.grabArm = 0;
     pointerId = -1;
     shell.dataset.profileDrag = 'idle';
     setPhase('settling');
@@ -201,7 +230,19 @@ export function mountLanyard3d(
     if (!clip) return;
     grab = { x: pointer.x - clip.position.x, y: pointer.y - clip.position.y, z: 0 };
     runtime.target = { ...clip.position };
+    // Grab point across the card width: an edge grab spins the badge.
+    const frame = lanyard3dCardFrame(runtime.state);
+    const along =
+      (pointer.x - frame.center.x) * frame.right.x + (pointer.y - frame.center.y) * frame.right.y;
+    runtime.grabArm = Math.max(-0.5, Math.min(0.5, along / runtime.geometry.config.cardWidth));
     runtime.dragging = true;
+    press = {
+      x: event.clientX,
+      y: event.clientY,
+      time: event.timeStamp,
+      moved: false,
+      side: pointer.x >= frame.center.x ? 1 : -1,
+    };
     pointerId = event.pointerId;
     setPhase('dragging');
     shell.dataset.profileDrag = 'dragging';
@@ -216,12 +257,15 @@ export function mountLanyard3d(
     if (disposed || !runtime.dragging || event.pointerId !== pointerId) return;
     const pointer = pointerWorldPosition(event);
     if (!pointer) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) press.moved = true;
     runtime.target = { x: pointer.x - grab.x, y: pointer.y - grab.y, z: 0 };
   }
 
   function onPointerUp(event: PointerEvent) {
     if (event.pointerId !== pointerId) return;
+    const clicked = !press.moved && event.timeStamp - press.time < 350;
     endDrag();
+    if (clicked) flip(press.side);
   }
 
   function onPointerCancel(event: PointerEvent) {
@@ -244,7 +288,7 @@ export function mountLanyard3d(
     if (!active) {
       // Offscreen or hidden: snap to the stable rest pose, then freeze.
       if (runtime.dragging) endDrag();
-      runtime.state = createLanyard3dRestState(runtime.geometry.config);
+      runtime.state = createLanyard3dRestState(runtime.geometry.config, runtime.state.facing);
       shell.dataset.profileMotion = 'static';
       setPhase('static');
     } else if (wasPaused) {
@@ -297,7 +341,7 @@ export function mountLanyard3d(
       return;
     }
     runtime.geometry = next;
-    runtime.state = createLanyard3dRestState(next.config);
+    runtime.state = createLanyard3dRestState(next.config, runtime.state.facing);
     canvasRect = null;
     host.style.top = `${next.anchorTopOffsetPx}px`;
     version += 1;
@@ -344,11 +388,14 @@ export function mountLanyard3d(
     settle() {
       if (disposed) return;
       if (runtime.dragging) endDrag();
-      runtime.state = createLanyard3dRestState(runtime.geometry.config);
+      runtime.state = createLanyard3dRestState(runtime.geometry.config, runtime.state.facing);
       shell.dataset.profileMotion = 'static';
       setPhase('static');
       // With frameloop 'demand' a re-render paints the settled pose once.
       render();
+    },
+    flip() {
+      flip(1);
     },
     dispose() {
       if (disposed) return;
@@ -362,6 +409,7 @@ export function mountLanyard3d(
       hit.remove();
       texture?.dispose();
       texture = null;
+      backTexture.dispose();
       root.unmount();
       canvasHost.remove();
     },

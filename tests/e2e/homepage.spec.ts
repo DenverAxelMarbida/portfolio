@@ -70,12 +70,10 @@ test('a failed portrait load shows the honest fallback without a broken image', 
   // the DOM card is hidden by design. Pin the implementation under test.
   await page.goto('/?lanyard=dom');
   await expect(page.getByText('Portrait unavailable', { exact: true })).toBeVisible();
-  // The failed portrait leaves no image behind, while the four project-card
-  // carousels hydrate into their full slide tracks.
+  // The failed portrait leaves no image behind, while the four project cards
+  // keep their static cover images.
   await expect(page.locator('.profile-card-photo img')).toHaveCount(0);
-  await expect(page.locator('.project-media[data-carousel-active]')).toHaveCount(4);
-  // Four cards × (four real slides + two seamless wrap clones).
-  await expect(page.locator('.project-media img')).toHaveCount(24);
+  await expect(page.locator('.project-card-cover img')).toHaveCount(4);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(headline);
 });
 
@@ -142,11 +140,12 @@ test('exactly four approved preliminary previews render in order from the public
       `/projects/${slug}/`,
     );
   }
-  await expect(
-    page.getByText('Preliminary preview · Evidence pending', { exact: true }),
-  ).toHaveCount(4);
-  // Real approved screenshots: each card hydrates to a four-slide carousel
-  // opening on its first screenshot in the owner-approved order.
+  // F T3: the readiness badge is gone from the public cards (it stays in the
+  // data and on the detail page), and the carousel lives on the detail page.
+  await expect(page.locator('#projects').getByText('Preliminary preview')).toHaveCount(0);
+  await expect(page.locator('#projects .project-media')).toHaveCount(0);
+  // Real approved screenshots: each card shows its first screenshot as a
+  // static cover, in the owner-approved order.
   const firstScreenshots = [
     ['/media/projects/saklolo161/3.png', 'Mobile home with emergency tiles'],
     ['/media/projects/bistrobuddies-app/3.png', 'Customer home with coffee cards'],
@@ -154,16 +153,9 @@ test('exactly four approved preliminary previews render in order from the public
     ['/media/projects/erp-quotation-migrator/2.png', 'Quotation details with line items'],
   ] as const;
   for (const [index, [src, alt]] of firstScreenshots.entries()) {
-    const carousel = cards.nth(index).locator('.project-media');
-    await expect(carousel).toHaveAttribute('data-carousel-active', '0');
-    await expect(carousel).toHaveAttribute('data-carousel-count', '4');
-    // The first real slide (wrap clones sit outside the real slide order).
-    const activeImage = carousel
-      .locator('.project-media-slide:not([data-carousel-clone])')
-      .first()
-      .locator('img');
-    await expect(activeImage).toHaveAttribute('src', src);
-    await expect(activeImage).toHaveAttribute('alt', alt);
+    const cover = cards.nth(index).locator('.project-card-cover img');
+    await expect(cover).toHaveAttribute('src', src);
+    await expect(cover).toHaveAttribute('alt', alt);
   }
   await expect(page.locator('#projects').getByText('Screenshots pending')).toHaveCount(0);
   await expect(page.locator('#projects')).not.toContainText('ReadyMama');
@@ -181,7 +173,13 @@ test('the non-motion composition is semantically ordered and free of fake contro
   await expect(page.getByRole('heading', { name: 'Understand the Problem' })).toBeVisible();
   await expect(page.getByText('Project assistant planned for a later phase.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /assistant|chat/i })).toHaveCount(0);
-  await expect(page.getByText('My Tech Stack', { exact: true })).toBeVisible();
+  // Task 6: the stack is grouped under four labels instead of one "My Tech Stack".
+  await expect(page.locator('.stack-label')).toHaveText([
+    'Frontend',
+    'Mobile',
+    'Backend & Cloud',
+    'AI tooling',
+  ]);
   await expect(page.locator('.stack-list [role="img"]')).toHaveCount(18);
   await expect(page.getByRole('img', { name: 'React' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Typescript' })).toBeVisible();
@@ -193,59 +191,16 @@ test('the non-motion composition is semantically ordered and free of fake contro
   expect(headings).toContain('H2');
 });
 
-test('a card dot advances its own carousel without navigating the card', async ({ page }) => {
-  await page.goto('/');
-  const firstCard = page.locator('#projects article').first();
-  const carousel = firstCard.locator('.project-media');
-  await expect(carousel).toHaveAttribute('data-carousel-count', '4');
-  const dots = carousel.locator('[data-carousel-dot]');
-  await expect(dots).toHaveCount(4);
-  // Dot clicks are manual navigation inside the card: the headline link is
-  // never triggered and the page stays on the homepage.
-  await dots.nth(2).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(carousel).toHaveAttribute('data-carousel-active', '2');
-  await expect(carousel.locator('[data-carousel-status]')).toHaveText(/Slide 3 of 4/);
-});
-
-test('dragging a card media never leaves the homepage and commits like the detail carousel', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
+test('"View Details" is the only link on a card and opens the detail page', async ({ page }) => {
   await page.goto('/');
   const card = page.locator('#projects article').first();
   await card.scrollIntoViewIfNeeded();
-  const media = card.locator('.project-media');
-  await expect(media).toHaveAttribute('data-carousel-count', '4');
-  await expect(media).toHaveAttribute('data-carousel-active', '0');
-  // Instrument the headline link: a card drag must never click through to it.
-  const headline = card.getByRole('link', {
-    name: 'Improving Emergency Reporting and Response Coordination',
-  });
-  await page.evaluate(
-    (element) => {
-      (window as unknown as { __linkClicks?: number }).__linkClicks = 0;
-      element.addEventListener('click', () => {
-        const clicks = window as unknown as { __linkClicks?: number };
-        clicks.__linkClicks = (clicks.__linkClicks ?? 0) + 1;
-      });
-    },
-    await headline.elementHandle(),
-  );
-  // 0.30-width drag left on the card media commits to the next slide.
-  const box = await media.locator('.project-media-figure').boundingBox();
-  if (!box) throw new Error('figure box missing');
-  const x = box.x + box.width * 0.5;
-  const y = box.y + box.height * 0.5;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x - box.width * 0.3, y, { steps: 3 });
-  await page.mouse.up();
+  await expect(card.getByRole('link')).toHaveCount(1);
+  // The cover and the title are not clickable: a click there stays on the page.
+  await card.locator('h3').click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(media).toHaveAttribute('data-carousel-active', '1');
-  expect(
-    await page.evaluate(() => (window as unknown as { __linkClicks?: number }).__linkClicks),
-  ).toBe(0);
+  await card.getByRole('link', { name: /View details/ }).click();
+  await expect(page).toHaveURL('/projects/saklolo161/');
 });
 
 test('every project preview opens its own readable detail page', async ({ page }) => {
@@ -254,9 +209,11 @@ test('every project preview opens its own readable detail page', async ({ page }
     await page.getByRole('link', { name: projectHeadline }).click();
     await expect(page).toHaveURL(`/projects/${slug}/`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(projectHeadline);
-    await expect(
-      page.getByText('Preliminary preview · Evidence pending', { exact: true }),
-    ).toBeVisible();
+    // Owner rework (F T4): no evidence badge, status line, claim prefixes or
+    // sources list on the detail page.
+    for (const text of ['Preliminary preview', 'Project status', 'Intent:', 'Sources']) {
+      await expect(page.getByText(text)).toHaveCount(0);
+    }
     await expect(page.getByRole('link', { name: 'Back to projects' })).toBeVisible();
   }
 });
@@ -266,7 +223,7 @@ test('buttons slide an accent layer up from the bottom and zoom on hover', async
   await page.setViewportSize({ width: 1280, height: 720 });
   for (const selector of ['.button-primary', '.button-secondary']) {
     // Scoped to the hero: the contact form's Send Message is also a .button-primary.
-    const button = page.locator(`.hero ${selector}`);
+    const button = page.locator(`.hero ${selector}`).first();
     await expect(button).toBeVisible();
     const start = await button.evaluate((el) => getComputedStyle(el, '::before').transform);
     expect(start, `${selector} starts translated down`).not.toBe('matrix(1, 0, 0, 1, 0, 0)');
@@ -306,11 +263,96 @@ test('reduced motion keeps buttons stationary while the fill appears instantly',
   }
 });
 
-test('each project card carries a multi-sentence overview', async ({ page }) => {
+// Refinement F, Task 4: cards carry a category eyebrow and a one-line outcome
+// (the long overview moves to the detail page).
+test('each project card carries a category eyebrow and a one-line outcome', async ({ page }) => {
   await page.goto('/');
-  const summaries = page.locator('.project-card-summary');
-  await expect(summaries).toHaveCount(4);
-  for (const text of await summaries.allTextContents()) {
-    expect(text.split('. ').length, `overview too short: ${text}`).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('.project-card-eyebrow')).toHaveCount(4);
+  const outcomes = page.locator('.project-card-summary');
+  await expect(outcomes).toHaveCount(4);
+  for (const text of await outcomes.allTextContents()) {
+    expect(text.length, `outcome should be one short line: ${text}`).toBeLessThanOrEqual(160);
+    expect(text.trim().length).toBeGreaterThan(20);
   }
+});
+
+// Refinement F, Task 3 — media-first bento cards.
+test('F3: wide screens lay the cards out as a bento (2+1, then 1+2)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 2, name: 'Projects I built' })).toBeVisible();
+  const rects = await page
+    .locator('.projects-grid .project-card')
+    .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect()));
+  expect(rects).toHaveLength(4);
+  const [first, second, third, fourth] = rects as [DOMRect, DOMRect, DOMRect, DOMRect];
+  expect(first.top, 'row 1: the featured card and the second share a row').toBeCloseTo(
+    second.top,
+    0,
+  );
+  expect(first.width, 'the featured card spans two columns').toBeGreaterThan(second.width * 1.8);
+  expect(third.top, 'row 2: the third and the last share a row').toBeCloseTo(fourth.top, 0);
+  expect(fourth.width, 'the last card spans two columns').toBeGreaterThan(third.width * 1.8);
+  expect(third.top, 'row 2 starts below row 1').toBeGreaterThan(first.bottom);
+});
+
+test('F3: phones stack the same cards in one column with the same anatomy', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const cards = page.locator('.projects-grid .project-card');
+  const rects = await cards.evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
+  for (const rect of rects) {
+    expect(rect.left).toBeCloseTo(rects[0]!.left, 0);
+    expect(rect.width).toBeCloseTo(rects[0]!.width, 0);
+  }
+  await expect(page.locator('.project-card-cover')).toHaveCount(4);
+  await expect(page.locator('.project-card-cta')).toHaveCount(4);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('F3: a cover that fails to load is dropped, the card stays a link', async ({ page }) => {
+  await page.route('**/media/projects/saklolo161/3.png', (route) => route.abort());
+  await page.goto('/');
+  const card = page.locator('.project-card').first();
+  await expect(card.locator('.project-card-cover')).toHaveCount(0);
+  await expect(
+    card.getByRole('link', { name: 'Improving Emergency Reporting and Response Coordination' }),
+  ).toHaveAttribute('href', '/projects/saklolo161/');
+});
+
+test('F3: the cover scales 3% on hover, and not under reduced motion', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('switch', { name: 'Animation toggle' })).toBeVisible();
+  const card = page.locator('.project-card').nth(1);
+  await card.scrollIntoViewIfNeeded();
+  const cover = card.locator('.project-card-cover img');
+  await card.hover();
+  await expect
+    .poll(() => cover.evaluate((el) => getComputedStyle(el).transform))
+    .toBe('matrix(1.03, 0, 0, 1.03, 0, 0)');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(2, 2);
+  await card.hover();
+  await expect.poll(() => cover.evaluate((el) => getComputedStyle(el).transform)).toBe('none');
+});
+
+test('F3: "View Details" is an outlined button with an arrow that fills white on hover', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('switch', { name: 'Animation toggle' })).toBeVisible();
+  const card = page.locator('.project-card').nth(1);
+  await card.scrollIntoViewIfNeeded();
+  const cta = card.locator('.project-card-cta');
+  await expect(cta).toContainText('View Details');
+  await expect(cta.locator('.project-card-cta-arrow svg')).toHaveCount(1);
+  // One real link per card: the button is decoration under the stretched link.
+  await expect(card.getByRole('link')).toHaveCount(1);
+  await expect(cta).toHaveCSS('border-top-color', 'rgb(113, 119, 128)');
+  await expect(cta).toHaveCSS('color', 'rgb(244, 244, 244)');
+  await expect(cta).toHaveCSS('text-decoration-line', 'none');
+  await expect(cta).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await cta.hover();
+  await expect(cta).toHaveCSS('background-color', 'rgb(244, 244, 244)');
+  await expect(cta).toHaveCSS('color', 'rgb(8, 8, 8)');
 });

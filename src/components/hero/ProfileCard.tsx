@@ -139,7 +139,10 @@ export function ProfileCard({ profile }: { profile: Profile }) {
         }
         const active = bridge;
         lanyard3dBridgeRef.current = active;
-        registerMotionAnimationControl({ stop: () => active.pause(), settle: () => active.settle() });
+        registerMotionAnimationControl({
+          stop: () => active.pause(),
+          settle: () => active.settle(),
+        });
         if (!motionAllowedRef.current) {
           active.pause();
           active.settle();
@@ -633,6 +636,16 @@ export function ProfileCard({ profile }: { profile: Profile }) {
       </div>
       <div className="profile-card-lanyard3d" ref={lanyard3dRef} aria-hidden="true" />
       {lanyardMode === '3d' ? (
+        // Keyboard and screen-reader route to the click-to-flip.
+        <button
+          type="button"
+          className="button button-secondary profile-card-flip"
+          onClick={() => lanyard3dBridgeRef.current?.flip()}
+        >
+          Flip ID card
+        </button>
+      ) : null}
+      {lanyardMode === '3d' ? (
         // The DOM card is visually hidden in 3D mode (visibility:hidden), so
         // the accessible identity moves into a screen-reader-only block.
         <div className="sr-only">
@@ -640,7 +653,12 @@ export function ProfileCard({ profile }: { profile: Profile }) {
           <p>{profile.title}</p>
         </div>
       ) : null}
-      <div className="profile-card" ref={cardRef}>
+      <div
+        className="profile-card"
+        ref={cardRef}
+        data-github={profile.github}
+        data-email={profile.email}
+      >
         <span className="profile-card-clip" aria-hidden="true" />
         <div className="profile-card-photo">
           {image && !failed ? (
@@ -659,6 +677,9 @@ export function ProfileCard({ profile }: { profile: Profile }) {
             <p className="profile-card-fallback">Portrait unavailable</p>
           )}
         </div>
+        <p className="profile-card-wordmark" aria-hidden="true">
+          Denver.dev
+        </p>
         <div className="profile-card-meta">
           <p className="profile-card-name">{profile.name}</p>
           <p className="profile-card-title">{profile.title}</p>

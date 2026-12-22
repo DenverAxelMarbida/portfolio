@@ -99,12 +99,22 @@ export function ProjectMedia({ screenshots, label }: { screenshots: Screenshot[]
   const failRef = (assetPath: string) => (element: HTMLImageElement | null) => {
     if (element?.complete && element.naturalWidth === 0) markFailed(assetPath);
   };
+  // Stable viewport: the figure keeps the narrowest landscape slide's aspect
+  // ratio and slides fill it with cover, so there are no black bars and the
+  // box never shifts. A slide whose ratio is far from the box (a portrait
+  // phone shot) keeps contain instead, so it is never cropped to a sliver.
+  const ratio = (shot: Screenshot) => shot.width / shot.height;
+  const landscape = available.filter((shot) => ratio(shot) >= 1.6);
+  const boxRatio = Math.min(...(landscape.length ? landscape : available).map(ratio));
+  const fit = (shot: Screenshot) =>
+    Math.abs(ratio(shot) / boxRatio - 1) <= 0.15 ? undefined : ({ objectFit: 'contain' } as const);
   const image = (shot: Screenshot) => (
     <img
       src={`/media/${shot.assetPath}`}
       alt={shot.alt}
       width={shot.width}
       height={shot.height}
+      style={fit(shot)}
       loading="lazy"
       decoding="async"
       ref={failRef(shot.assetPath)}
@@ -125,11 +135,6 @@ export function ProjectMedia({ screenshots, label }: { screenshots: Screenshot[]
     );
   }
 
-  // Stable viewport: the figure keeps the widest slide's aspect ratio, so
-  // slides letterbox with contain instead of cropping or shifting the box.
-  const widest = available.reduce((best, shot) =>
-    shot.width / shot.height > best.width / best.height ? shot : best,
-  );
   return (
     <div
       ref={rootRef}
@@ -138,11 +143,7 @@ export function ProjectMedia({ screenshots, label }: { screenshots: Screenshot[]
       aria-label={label}
       data-carousel-count={available.length}
     >
-      <figure
-        className="project-media-figure"
-        style={{ aspectRatio: `${widest.width} / ${widest.height}` }}
-        tabIndex={0}
-      >
+      <figure className="project-media-figure" style={{ aspectRatio: `${boxRatio}` }} tabIndex={0}>
         <div className="project-media-track" data-carousel-track="">
           {carouselOn && last && (
             /* Seamless wrap support, start side: a visual copy of the last
@@ -161,6 +162,7 @@ export function ProjectMedia({ screenshots, label }: { screenshots: Screenshot[]
                 alt=""
                 width={last.width}
                 height={last.height}
+                style={fit(last)}
                 loading="lazy"
                 decoding="async"
               />
@@ -196,6 +198,7 @@ export function ProjectMedia({ screenshots, label }: { screenshots: Screenshot[]
                 alt=""
                 width={first.width}
                 height={first.height}
+                style={fit(first)}
                 loading="lazy"
                 decoding="async"
               />

@@ -14,6 +14,7 @@ import {
 import { deriveLanyardAnchorGeometry, type LanyardAnchorMode } from './profileCardMotion';
 import { clampConstellationDpr } from './constellationGeometry';
 import { CARD_THICKNESS_RATIO, createCardMaterials, disposeCardMaterials } from './cardMaterials';
+import { createStrapRibbonGeometry, createStrapTexture, updateStrapRibbon } from './strapRibbon';
 import { createCardGeometry } from './cardGeometry';
 import { stepCardKeyLight, type CardKeyLight } from './cardLighting';
 import { cardHitRect, createLanyard3dCamera } from './lanyard3dProjection';
@@ -44,6 +45,8 @@ export interface Lanyard3dRuntime {
   state: Lanyard3dState;
   dragging: boolean;
   target: Vec3 | null;
+  /** Where the card was grabbed across its width (-0.5..0.5); spins it. */
+  grabArm: number;
   /** D4: coupled key-light position (exact rest 1, 1, 2); the frame loop
    *  steps it toward the drag pointer and the host publishes it per frame. */
   keyLight: CardKeyLight;
@@ -126,19 +129,18 @@ export function canvasPxToWorld(geometry: Lanyard3dGeometry, x: number, y: numbe
 interface SceneProps {
   runtime: Lanyard3dRuntime;
   texture: THREE.CanvasTexture | null;
+  backTexture: THREE.CanvasTexture | null;
   strapColor: string;
   clipColor: string;
-  ringColor: string;
 }
 
 /**
- * The card + strap renderer and fixed-step physics driver. The strap tube is
- * rebuilt along the rope polyline each frame (few hundred vertices); all
- * other meshes update through their transforms only.
+ * The card + strap renderer and fixed-step physics driver. The strap ribbon's
+ * vertices are rewritten along the rope polyline each frame; all other meshes
+ * update through their transforms only.
  */
-function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProps) {
+function Scene({ runtime, texture, backTexture, strapColor, clipColor }: SceneProps) {
   const cardRef = useRef<THREE.Mesh>(null);
-  const strapRef = useRef<THREE.Mesh>(null);
   const clipRef = useRef<THREE.Group>(null);
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
   const accumulatorRef = useRef(0);
@@ -146,13 +148,18 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
   const rightVector = useMemo(() => new THREE.Vector3(), []);
   const upVector = useMemo(() => new THREE.Vector3(), []);
   const normalVector = useMemo(() => new THREE.Vector3(), []);
+  const hardwareUp = useMemo(() => new THREE.Vector3(), []);
+  const hardwareRight = useMemo(() => new THREE.Vector3(), []);
   // The instance camera installed by LanyardSceneApp's `camera` prop; the
   // same one the hit rect must project through.
   const camera = useThree((state) => state.camera) as THREE.PerspectiveCamera;
   const g = runtime.geometry;
 
   // The rounded solid shares its face assignments with the material factory.
-  const cardMaterials = useMemo(() => createCardMaterials(texture), [texture]);
+  const cardMaterials = useMemo(
+    () => createCardMaterials(texture, backTexture),
+    [texture, backTexture],
+  );
   const cardGeometry = useMemo(
     () => createCardGeometry(g.config.cardWidth, g.config.cardHeight),
     [g.config.cardWidth, g.config.cardHeight],
@@ -166,10 +173,10 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
     [cardMaterials],
   );
 
-  useEffect(() => {
-    const strap = strapRef.current;
-    return () => strap?.geometry.dispose();
-  }, []);
+  const strapGeometry = useMemo(() => createStrapRibbonGeometry(), []);
+  const strapTexture = useMemo(() => createStrapTexture(strapColor), [strapColor]);
+  useEffect(() => () => strapGeometry.dispose(), [strapGeometry]);
+  useEffect(() => () => strapTexture.dispose(), [strapTexture]);
 
   /* eslint-disable react-hooks/immutability -- `runtime` is the deliberately
    * shared mutable bridge object between host and scene (Lanyard3dRuntime);
@@ -190,6 +197,7 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
           config: g.config,
           dragging: runtime.dragging,
           target: runtime.target,
+          grabArm: runtime.grabArm,
         });
       }
     }
@@ -207,28 +215,40 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
       card.matrix.copy(basis);
     }
 
-    // Strap tube along the rope polyline.
-    const strap = strapRef.current;
-    if (strap) {
-      const points = lanyard3dRopePoints(runtime.state).map(
-        (point) => new THREE.Vector3(point.x, point.y, point.z),
-      );
-      const curve = new THREE.CatmullRomCurve3(points);
-      const radius = 3 * g.worldPerPx;
-      const next = new THREE.TubeGeometry(curve, 48, radius, 6, false);
-      const previous = strap.geometry;
-      strap.geometry = next;
-      previous.dispose();
-    }
+    // Strap ribbon along the rope polyline, about 22 px wide.
+    updateStrapRibbon(
+      strapGeometry,
+      lanyard3dRopePoints(runtime.state),
+      frame.right,
+      22 * g.worldPerPx,
+    );
 
+    // The hardware hangs in line with the strap's last segment and keeps the
+    // card's yaw, so it never separates from the ribbon mid-swing.
     const clip = clipRef.current;
-    if (clip) {
-      const end = runtime.state.rope[runtime.state.rope.length - 1];
-      if (end) {
-        clip.matrixAutoUpdate = false;
-        clip.matrix.copy(basis);
-        clip.matrix.setPosition(end.position.x, end.position.y, end.position.z);
-      }
+    const rope = runtime.state.rope;
+    const end = rope[rope.length - 1];
+    const before = rope[rope.length - 2];
+    if (clip && end && before) {
+      hardwareUp
+        .set(
+          before.position.x - end.position.x,
+          before.position.y - end.position.y,
+          before.position.z - end.position.z,
+        )
+        .normalize();
+      hardwareRight
+        .copy(rightVector)
+        .addScaledVector(hardwareUp, -rightVector.dot(hardwareUp))
+        .normalize();
+      clip.matrixAutoUpdate = false;
+      clip.matrix.makeBasis(
+        hardwareRight,
+        hardwareUp,
+        normalVector.crossVectors(hardwareRight, hardwareUp),
+      );
+      clip.matrix.setPosition(end.position.x, end.position.y, end.position.z);
+      normalVector.crossVectors(rightVector, upVector);
     }
 
     // D4: the key light couples to the drag pointer so the front sheen
@@ -282,28 +302,30 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
       <directionalLight ref={keyLightRef} position={[1, 1, 2]} intensity={0.55} />
       <directionalLight position={[-1, 0.5, 1]} intensity={0.2} />
       <directionalLight position={[-1, 1, -2]} intensity={0.8} />
-      {/* Strap root ring */}
-      <mesh position={[0, 0, 0]}>
-        <ringGeometry args={[4 * g.worldPerPx, 8 * g.worldPerPx, 24]} />
-        <meshStandardMaterial color={ringColor} roughness={0.5} side={THREE.DoubleSide} />
+      {/* Strap: fades in at its root, so no ring marks the anchor. */}
+      <mesh geometry={strapGeometry} frustumCulled={false}>
+        <meshStandardMaterial
+          map={strapTexture}
+          vertexColors
+          transparent
+          roughness={0.75}
+          side={THREE.DoubleSide}
+        />
       </mesh>
-      {/* Strap */}
-      <mesh ref={strapRef}>
-        <meshStandardMaterial color={strapColor} roughness={0.55} side={THREE.DoubleSide} />
-      </mesh>
-      {/* Strap clip */}
+      {/* Hardware at the clip point: strap crimp, clasp and the split ring
+          that passes through the punched slot. */}
       <group ref={clipRef}>
-        <mesh position={[0, 12 * g.worldPerPx, 0]}>
-          <boxGeometry args={[10 * g.worldPerPx, 10 * g.worldPerPx, 5 * g.worldPerPx]} />
-          <meshStandardMaterial color="#151515" roughness={0.8} />
+        <mesh position={[0, 24 * g.worldPerPx, 0]}>
+          <boxGeometry args={[24 * g.worldPerPx, 9 * g.worldPerPx, 6 * g.worldPerPx]} />
+          <meshStandardMaterial color={clipColor} roughness={0.3} metalness={0.6} />
         </mesh>
-        <mesh scale={[0.65, 1, 1]}>
-          <torusGeometry args={[8 * g.worldPerPx, 1.8 * g.worldPerPx, 8, 24]} />
-          <meshStandardMaterial color={clipColor} roughness={0.65} metalness={0.2} />
+        <mesh position={[0, 11 * g.worldPerPx, 0]} scale={[0.6, 1.25, 1]}>
+          <torusGeometry args={[8 * g.worldPerPx, 2.2 * g.worldPerPx, 10, 28]} />
+          <meshStandardMaterial color="#c9cdd3" roughness={0.3} metalness={0.6} />
         </mesh>
-        <mesh position={[0, -6 * g.worldPerPx, 0]}>
-          <boxGeometry args={[15 * g.worldPerPx, 4 * g.worldPerPx, 12 * g.worldPerPx]} />
-          <meshStandardMaterial color="#282828" roughness={0.75} />
+        <mesh position={[0, -2 * g.worldPerPx, 0]} rotation={[0, 1.2, 0]}>
+          <torusGeometry args={[7 * g.worldPerPx, 1.4 * g.worldPerPx, 8, 28]} />
+          <meshStandardMaterial color="#e2e5ea" roughness={0.3} metalness={0.6} />
         </mesh>
       </group>
       {/* Identity card — volumetric slab (textured front / matte back / sides) */}
@@ -315,12 +337,12 @@ function Scene({ runtime, texture, strapColor, clipColor, ringColor }: SceneProp
 export interface LanyardSceneColors {
   strapColor: string;
   clipColor: string;
-  ringColor: string;
 }
 
 export interface LanyardSceneAppProps {
   runtime: Lanyard3dRuntime;
   texture: THREE.CanvasTexture | null;
+  backTexture: THREE.CanvasTexture | null;
   colors: LanyardSceneColors;
   geometryVersion: number;
   paused: boolean;
@@ -330,6 +352,7 @@ export interface LanyardSceneAppProps {
 export function LanyardSceneApp({
   runtime,
   texture,
+  backTexture,
   colors,
   geometryVersion,
   paused,
@@ -371,9 +394,9 @@ export function LanyardSceneApp({
         <Scene
           runtime={runtime}
           texture={texture}
+          backTexture={backTexture}
           strapColor={colors.strapColor}
           clipColor={colors.clipColor}
-          ringColor={colors.ringColor}
         />
       </Canvas>
     </div>
@@ -483,6 +506,7 @@ export function drawCardTexture(card: HTMLElement): HTMLCanvasElement {
     ctx.textBaseline = 'alphabetic';
     ctx.fillText(element.textContent ?? '', element.offsetLeft, element.offsetTop + size);
   };
+  drawText('.profile-card-wordmark', 12, '600');
   drawText('.profile-card-name', 16, '600');
   drawText('.profile-card-title', 14, '400');
 
@@ -490,7 +514,51 @@ export function drawCardTexture(card: HTMLElement): HTMLCanvasElement {
   return canvas;
 }
 
-/** Reads the strap/clip/ring colors from the rendered DOM lanyard. */
+/** The printed reverse of the badge: wordmark, role, stack and contacts. */
+export function drawCardBackTexture(card: HTMLElement): HTMLCanvasElement {
+  const width = card.offsetWidth;
+  const height = card.offsetHeight;
+  const dpr = clampConstellationDpr(window.devicePixelRatio);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(2, Math.round(width * dpr));
+  canvas.height = Math.max(2, Math.round(height * dpr));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.scale(dpr, dpr);
+  const style = window.getComputedStyle(card);
+  ctx.fillStyle = style.backgroundColor;
+  ctx.fillRect(0, 0, width, height);
+  const slot = card.querySelector<HTMLElement>('.profile-card-clip');
+  if (slot) {
+    ctx.fillStyle = window.getComputedStyle(slot).backgroundColor;
+    ctx.fillRect(
+      (width - slot.offsetWidth) / 2,
+      slot.offsetTop,
+      slot.offsetWidth,
+      slot.offsetHeight,
+    );
+  }
+  const name = card.querySelector<HTMLElement>('.profile-card-name');
+  const family = name ? window.getComputedStyle(name).fontFamily : 'sans-serif';
+  ctx.textAlign = 'center';
+  // `maxWidth` squeezes a long line instead of letting it run off the card.
+  const line = (text: string, y: number, size: number, weight: number, color: string) => {
+    ctx.font = `${weight} ${size}px ${family}`;
+    ctx.fillStyle = color;
+    ctx.fillText(text, width / 2, height * y, width - 32);
+  };
+  const bright = '#f4f4f4';
+  const muted = '#a7adb5';
+  line('Denver.dev', 0.2, 30, 600, bright);
+  line(card.querySelector('.profile-card-title')?.textContent ?? '', 0.3, 13, 400, muted);
+  line('React  \u00b7  TypeScript  \u00b7  Node.js', 0.52, 15, 600, bright);
+  line('Firebase  \u00b7  Python  \u00b7  Angular', 0.6, 15, 600, bright);
+  line((card.dataset.github ?? '').replace('https://', ''), 0.8, 13, 400, muted);
+  line(card.dataset.email ?? '', 0.87, 13, 400, muted);
+  return canvas;
+}
+
+/** Reads the strap and clip colors from the rendered DOM lanyard. */
 export function readSceneColors(card: HTMLElement, shell: HTMLElement): LanyardSceneColors {
   const strapElement = shell.querySelector<SVGPolygonElement>('.profile-card-strap');
   const strapColor = strapElement
@@ -500,7 +568,5 @@ export function readSceneColors(card: HTMLElement, shell: HTMLElement): LanyardS
   const clipColor = clipElement
     ? window.getComputedStyle(clipElement).borderColor
     : 'rgb(148, 148, 148)';
-  const ringElement = shell.querySelector<HTMLElement>('.profile-card-ring');
-  const ringColor = ringElement ? window.getComputedStyle(ringElement).borderColor : strapColor;
-  return { strapColor, clipColor, ringColor };
+  return { strapColor, clipColor };
 }

@@ -509,82 +509,6 @@ test.describe('carousel autoplay lifecycle and homepage independence', () => {
     });
   });
 
-  test('every visible homepage carousel advances independently with a deterministic initial stagger', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1920, height: 720 });
-    await page.goto('/');
-    const cards = page.locator('#projects article');
-    // All four preview carousels must be hydrated before visibility means
-    // anything.
-    for (let i = 0; i < 4; i += 1) {
-      await expect(cards.nth(i).locator('.project-media')).toHaveAttribute(
-        'data-carousel-active',
-        '0',
-        { timeout: 60_000 },
-      );
-    }
-
-    const rowTop = async (index: number) =>
-      cards.nth(index).evaluate((element) => element.getBoundingClientRect().top + window.scrollY);
-    const third = cards.nth(2).locator('.project-media');
-    const fourth = cards.nth(3).locator('.project-media');
-
-    // Install the page-internal logs BEFORE scrolling so both cards' first
-    // autoplay fires are timestamped inside the page.
-    await installLog(third, 'stagger-third');
-    await installLog(fourth, 'stagger-fourth');
-
-    // Scroll the second row flush with the viewport top: cards 3 and 4 are
-    // fully visible, row 1 is entirely above the fold.
-    await page.evaluate((y) => window.scrollTo(0, y), await rowTop(2));
-
-    // Independence: both visible cards advance on their own chains — no
-    // exclusive license decides a single winner.
-    await expect(third).toHaveAttribute('data-carousel-active', '1', {
-      timeout: NEXT_ADVANCE_TIMEOUT,
-    });
-    await expect(fourth).toHaveAttribute('data-carousel-active', '1', {
-      timeout: NEXT_ADVANCE_TIMEOUT,
-    });
-
-    // One carousel's pause must not touch the others: keyboard-focusing card
-    // 3's dot (programmatic focus matches :focus-visible) holds card 3, while
-    // card 4 keeps advancing on its own chain.
-    await third.locator('[data-carousel-dot="0"]').focus();
-    await page.waitForTimeout(5_400);
-    await expect(third).toHaveAttribute('data-carousel-active', '1');
-    await expect(fourth).toHaveAttribute('data-carousel-active', '2', {
-      timeout: NEXT_ADVANCE_TIMEOUT,
-    });
-
-    // Release: card 3's countdown restarts fresh — nothing for ~3.2s, then one
-    // advance.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.waitForTimeout(NO_EARLY_ADVANCE_MS);
-    await expect(third).toHaveAttribute('data-carousel-active', '1');
-    await expect(third).toHaveAttribute('data-carousel-active', '2', {
-      timeout: NEXT_ADVANCE_TIMEOUT,
-    });
-
-    // Offscreen cards stay suspended the whole time.
-    for (const i of [0, 1]) {
-      await expect(cards.nth(i).locator('.project-media')).toHaveAttribute(
-        'data-carousel-active',
-        '0',
-      );
-    }
-
-    // Deterministic initial stagger: card 3 (attach order 2) starts its first
-    // countdown 700ms after the base gap, card 4 (order 3) 1050ms — the first
-    // fires sit ~350ms apart, measured between page-internal timestamps.
-    const thirdLog = await readLog(page, 'stagger-third');
-    const fourthLog = await readLog(page, 'stagger-fourth');
-    const gap = logEntry(fourthLog, 1).t - logEntry(thirdLog, 1).t;
-    expect(gap, 'initial stagger between the two visible chains').toBeGreaterThanOrEqual(100);
-    expect(gap, 'initial stagger between the two visible chains').toBeLessThanOrEqual(1400);
-  });
-
   test('client-side navigation remounts keep exactly one autoplay loop per carousel', async ({
     page,
   }) => {
@@ -594,17 +518,20 @@ test.describe('carousel autoplay lifecycle and homepage independence', () => {
     await expect(page.locator('[data-startup-indicator]')).toHaveCount(0, { timeout: 60_000 });
     const card = page.locator('#projects article').first();
     await card.scrollIntoViewIfNeeded();
-    await expect(card.locator('.project-media')).toHaveAttribute('data-carousel-count', '2');
 
-    // Navigate to the detail page and back: ProjectMedia tears down and
+    // F T3: cards no longer carry a carousel. Open the detail page, leave
+    // and come back (back, then forward): ProjectMedia tears down and
     // remounts inside the same document, which is where a leaked timer or a
     // double-bound loop would show up.
     await card.getByRole('link').first().click();
     await expect(page).toHaveURL(/\/projects\/saklolo161\//);
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
+    await page.goForward();
+    await expect(page).toHaveURL(/\/projects\/saklolo161\//);
 
-    const remounted = page.locator('#projects article').first().locator('.project-media');
+    const remounted = page.locator('.project-media');
+    await expect(remounted).toHaveAttribute('data-carousel-count', '2');
     await remounted.scrollIntoViewIfNeeded();
     await expect(remounted).toHaveAttribute('data-carousel-active', '0');
     await installLog(remounted, 'remount');

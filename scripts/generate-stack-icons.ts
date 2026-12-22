@@ -33,6 +33,30 @@ export const STACK_ICON_IDS = [
 
 export type StackIconName = (typeof STACK_ICON_IDS)[number];
 
+/**
+ * Colored logos the case-study page shows above each technology name. They are
+ * written as plain files under `.generated/media/stack/` and loaded with `<img>`
+ * so they cost no JavaScript bytes. Every id must exist in `icons.json`.
+ */
+export const STACK_FILE_IDS = [
+  'react',
+  'reactnative',
+  'nodejs',
+  'firebase',
+  'tailwindcss',
+  'angular',
+  'ionic',
+  'capacitor',
+  'cloudinary',
+  'vitejs',
+  'typescript',
+  'gsap',
+  'python',
+  'fastapi',
+] as const;
+
+export const STACK_FILE_PATHS = STACK_FILE_IDS.map((id) => `stack/${id}.svg`);
+
 export type PackageIcon = { svg: { dark: string; light?: string; grayscale?: string } };
 
 /** The subset of an `icons.json` record this build consumes; absent ids throw. */
@@ -99,6 +123,10 @@ export async function generateStackIcons({
   if (missing.length > 0)
     throw new Error(`tech-stack-icons is missing required ids: ${missing.join(', ')}`);
   const stack = extractStackIcons(icons);
+  const records = icons as Record<string, PackageIcon | undefined>;
+  const missingFiles = STACK_FILE_IDS.filter((id) => !records[id]?.svg?.dark);
+  if (missingFiles.length > 0)
+    throw new Error(`tech-stack-icons is missing file ids: ${missingFiles.join(', ')}`);
   // Namespaced here (serialization) so extractStackIcons keeps its raw-extraction contract.
   const entries = STACK_ICON_IDS.map(
     (id) => `  ${JSON.stringify(id)}: ${JSON.stringify(namespaceStackIconIds(id, stack[id]))},`,
@@ -114,5 +142,8 @@ export type StackIconName = keyof typeof STACK_SVG;
   await mkdir(outputRoot, { recursive: true });
   const target = join(outputRoot, 'stack-icons.ts');
   await writeFile(target, source);
+  await mkdir(join(outputRoot, 'media/stack'), { recursive: true });
+  for (const id of STACK_FILE_IDS)
+    await writeFile(join(outputRoot, `media/stack/${id}.svg`), records[id]!.svg.dark);
   return target;
 }

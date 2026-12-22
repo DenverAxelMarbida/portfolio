@@ -187,3 +187,50 @@ test('R3 private values matching legitimate UI or library text do not invalidate
   await writeFile(join(root, 'dist/index.html'), original + 'Evidence pending');
   await expect(run(root, 'scripts/check-public-artifacts.ts')).rejects.toThrow(/leak|differs/i);
 });
+
+test('F4 case-study fields default to empty and features must reference a project screenshot', () => {
+  const base = project();
+  const parsed = ProjectSchema.parse(base);
+  expect(parsed).toMatchObject({
+    category: null,
+    year: null,
+    role: null,
+    platforms: [],
+    cardOutcome: null,
+    features: [],
+  });
+  const shot = {
+    assetPath: 'projects/a/1.png',
+    alt: 'Shot',
+    caption: null,
+    width: 10,
+    height: 10,
+    evidenceIds: ['brief'],
+  };
+  const feature = { title: 'T', body: 'B', screenshot: 'projects/a/1.png', evidenceIds: ['brief'] };
+  expect(
+    ProjectSchema.safeParse({ ...base, screenshots: [shot], features: [feature] }).success,
+  ).toBe(true);
+  expect(
+    ProjectSchema.safeParse({
+      ...base,
+      screenshots: [shot],
+      features: [{ ...feature, screenshot: 'projects/a/2.png' }],
+    }).success,
+    'a feature pointing at an unknown screenshot is rejected',
+  ).toBe(false);
+  expect(ProjectSchema.safeParse({ ...base, cardOutcome: 'x'.repeat(161) }).success).toBe(false);
+});
+
+test('F4 an APK link may be an https .apk URL or a local /media APK, nothing else', () => {
+  const apk = (url: string) =>
+    ProjectSchema.safeParse({
+      ...project(),
+      apkDownloads: [{ label: 'APK', url, version: null, sha256: null, evidenceIds: ['brief'] }],
+    }).success;
+  expect(apk('/media/projects/saklolo161/saklolo161.apk')).toBe(true);
+  expect(apk('https://github.com/vitejs/vite/releases/download/test/test.apk')).toBe(true);
+  expect(apk('/media/projects/saklolo161/../secret.apk')).toBe(false);
+  expect(apk('/other/saklolo161.apk')).toBe(false);
+  expect(apk('/media/projects/saklolo161/readme.txt')).toBe(false);
+});

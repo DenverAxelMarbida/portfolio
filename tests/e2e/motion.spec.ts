@@ -1405,22 +1405,7 @@ test.describe('transitions', () => {
 
     const card = page.locator('.project-card').first();
     await expect(card).toBeVisible();
-    const headlineLink = card.locator('h3 a');
-    // Rest: the per-line bar starts at exactly zero width, and the
-    // owner-approved enabler (display + tap-target padding) is in place.
-    const rest = await headlineLink.evaluate((el) => {
-      const style = getComputedStyle(el);
-      return {
-        backgroundSize: style.backgroundSize,
-        display: style.display,
-        paddingTop: style.paddingTop,
-        paddingBottom: style.paddingBottom,
-      };
-    });
-    expect(rest.backgroundSize, 'the bar starts at zero width').toBe('0% 2px');
-    expect(rest.display, 'owner-approved enabler: the link fragments across lines').toBe('inline');
-    expect(rest.paddingTop, 'top padding restores the 44px tap target').toBe('8px');
-    expect(rest.paddingBottom, 'bottom padding keeps the accepted bar offset').toBe('4px');
+    const headlineLink = card.locator('.project-card-cta');
     await headlineLink.hover();
 
     await expect
@@ -1437,75 +1422,17 @@ test.describe('transitions', () => {
     expect(
       await card.evaluate((element) => getComputedStyle(element).transitionTimingFunction),
     ).toBe('ease-out, ease-out');
-    // Hover never touches the border: it keeps the D1 glass hairline border
-    // (the glass rule owns border-color) while the monochrome glow layers
-    // over the inset pair.
+    // Hover never touches the border: it keeps the glass border (F T1c: the
+    // crisp light rgba(226, 228, 234, 0.1) edge the cards carry at rest)
+    // while the monochrome glow layers over the inset pair.
     expect(await card.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(
-      'rgba(244, 244, 244, 0.08)',
+      'rgba(226, 228, 234, 0.1)',
     );
     const cardShadow = await card.evaluate((element) => getComputedStyle(element).boxShadow);
     expect(cardShadow, 'the monochrome glow is on').toContain(
       'rgba(244, 244, 244, 0.14) 0px 0px 24px 0px',
     );
     expect(cardShadow, 'never a bare glow — the inset hairline pair stays').toContain('inset');
-
-    // Per-line underline: the bar animates from 0% to full width.
-    await expect
-      .poll(() => headlineLink.evaluate((el) => getComputedStyle(el).backgroundSize))
-      .not.toBe('0% 2px');
-    const growth = await headlineLink.evaluate((el) => {
-      const style = getComputedStyle(el);
-      return {
-        backgroundSize: style.backgroundSize,
-        backgroundPosition: style.backgroundPosition,
-        backgroundImage: style.backgroundImage,
-        backgroundRepeat: style.backgroundRepeat,
-        decorationBreak:
-          style.boxDecorationBreak || style.getPropertyValue('-webkit-box-decoration-break'),
-        transitionProperty: style.transitionProperty,
-      };
-    });
-    expect(growth.backgroundSize, 'each line fragment grows to full width').toBe('100% 2px');
-    expect(growth.backgroundPosition, 'anchored at each line’s own center-bottom').toBe('50% 100%');
-    expect(growth.backgroundImage, 'the bar is a currentColor gradient').toContain(
-      'linear-gradient',
-    );
-    expect(growth.backgroundRepeat).toBe('no-repeat');
-    expect(growth.decorationBreak, 'each wrapped line gets its own bar').toBe('clone');
-    expect(growth.transitionProperty, 'the bar animates').toContain('background-size');
-    expect(await headlineLink.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe(
-      'none',
-    );
-  });
-
-  test('keyboard focus on the headline link produces the same lift as hover', async ({ page }) => {
-    await page.goto('/#projects');
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await waitForHydration(page);
-
-    const card = page.locator('.project-card').first();
-    await expect(card).toBeVisible();
-    const link = card.locator('h3 a');
-    await link.focus();
-    // The matching lift animates in over 180ms; poll for the settled state.
-    // When focus lands mid-cascade, the focus-settle safeguard removes the
-    // card's reveal animation in the same style recalculation, so the lift
-    // applies immediately while the glow still fades in over its own 180ms
-    // transition — poll both to their settled values.
-    await expect.poll(() => translateYOf(card)).toBe(-3);
-    await expect
-      .poll(() => card.evaluate((element) => getComputedStyle(element).borderTopColor))
-      .toBe('rgba(244, 244, 244, 0.08)');
-    await expect
-      .poll(() => card.evaluate((element) => getComputedStyle(element).boxShadow))
-      .toContain('rgba(244, 244, 244, 0.14) 0px 0px 24px 0px');
-    expect(await link.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe(
-      'none',
-    );
-    expect(
-      await link.evaluate((element) => getComputedStyle(element).textDecorationLine),
-      'focus never produces a text-decoration underline',
-    ).toBe('none');
   });
 
   test('coarse-pointer devices never lift the card and touch navigation still works', async ({
@@ -1519,7 +1446,7 @@ test.describe('transitions', () => {
 
       const card = page.locator('.project-card').first();
       await expect(card).toBeVisible();
-      await card.locator('h3 a').hover();
+      await card.locator('.project-card-cta').hover();
       // Under full-suite parallel load the card's arrival reveal can still be
       // animating after a fixed 250ms wait; poll for the settled coarse-pointer
       // state (no lift) instead of sampling one instant.
@@ -1529,9 +1456,9 @@ test.describe('transitions', () => {
         })
         .toBe('none');
 
-      const href = await card.locator('h3 a').getAttribute('href');
+      const href = await card.locator('.project-card-cta').getAttribute('href');
       expect(href).toBeTruthy();
-      await card.locator('h3 a').tap();
+      await card.locator('.project-card-cta').tap();
       await expect(page).toHaveURL(
         new RegExp(`${(href ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
       );
@@ -1547,15 +1474,7 @@ test.describe('transitions', () => {
       await page.goto('/');
       const card = page.locator('.project-card').first();
       await expect(card).toBeVisible();
-      await card.locator('h3 a').hover();
-      // Under reduce the bar snaps to full width immediately —
-      // transition: none means the computed value is final, no polling.
-      const barState = await card.locator('h3 a').evaluate((el) => ({
-        backgroundSize: getComputedStyle(el).backgroundSize,
-        duration: Number.parseFloat(getComputedStyle(el).transitionDuration),
-      }));
-      expect(barState.backgroundSize, 'bar snaps to full width under reduce').toBe('100% 2px');
-      expect(barState.duration, 'no bar animation under reduce').toBe(0);
+      await card.locator('.project-card-cta').hover();
       // Glow feedback continues without any geometric movement.
       expect(await card.evaluate((element) => getComputedStyle(element).transform)).toBe('none');
       expect(
@@ -1564,7 +1483,7 @@ test.describe('transitions', () => {
         ),
       ).toBe(0);
       expect(await card.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(
-        'rgba(244, 244, 244, 0.08)',
+        'rgba(226, 228, 234, 0.1)',
       );
       expect(await card.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
         'rgba(244, 244, 244, 0.14) 0px 0px 24px 0px',
@@ -1580,241 +1499,20 @@ test.describe('transitions', () => {
     await waitForHydration(page);
 
     const card = page.locator('.project-card').first();
-    await card.locator('h3 a').hover();
+    await card.locator('.project-card-cta').hover();
     await page.waitForTimeout(250);
     expect(await card.evaluate((element) => getComputedStyle(element).transform)).toBe('none');
     expect(await card.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(
-      'rgba(244, 244, 244, 0.08)',
+      'rgba(226, 228, 234, 0.1)',
     );
     expect(await card.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
       'rgba(244, 244, 244, 0.14) 0px 0px 24px 0px',
     );
-    expect(
-      await card.locator('h3 a').evaluate((el) => getComputedStyle(el).backgroundSize),
-      'the bar snaps instantly under a paused preference',
-    ).toBe('100% 2px');
 
     await page.getByRole('switch', { name: MOTION_SWITCH }).click();
-    await card.locator('h3 a').hover();
+    await card.locator('.project-card-cta').hover();
     // The lift now animates back in (180ms), so poll for the settled state.
     await expect.poll(() => translateYOf(card)).toBe(-3);
-  });
-
-  test('the headline underline paints one growing bar per wrapped line', async ({ page }) => {
-    await page.goto('/#projects');
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await waitForHydration(page);
-
-    const heading = page.getByRole('heading', { level: 3, name: /Improving Emergency Reporting/ });
-    const link = heading.locator('a');
-    await expect(link).toBeVisible();
-    const card = page.locator('.project-card').filter({ hasText: 'Improving Emergency Reporting' });
-    await expect(card).toBeVisible();
-
-    // Settle the arrival reveal — the diff below is only clean when nothing
-    // else animates. Below-fold wrappers stay `pending` until scrolled into
-    // view, so walk the page through first (reveals are one-shot: scrolling
-    // back never replays them), then poll attributes AND running animations.
-    for (let step = 0; step < 80; step += 1) {
-      const walked = await page.evaluate(() => {
-        const section = document.querySelector('#projects');
-        if (!section) return false;
-        const wrappers = [...section.querySelectorAll('[data-reveal]')];
-        return (
-          wrappers.length > 0 &&
-          wrappers.every((el) =>
-            ['played', 'skipped'].includes(el.getAttribute('data-reveal') ?? ''),
-          )
-        );
-      });
-      if (walked) break;
-      await page.mouse.wheel(0, 400);
-      await page.waitForTimeout(120);
-    }
-    await page.evaluate(() =>
-      document.querySelector('#projects')?.scrollIntoView({ behavior: 'instant', block: 'start' }),
-    );
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const section = document.querySelector('#projects');
-          if (!section) return false;
-          const wrappers = [...section.querySelectorAll('[data-reveal]')];
-          return (
-            wrappers.length > 0 &&
-            wrappers.every(
-              (el) =>
-                ['played', 'skipped'].includes(el.getAttribute('data-reveal') ?? '') &&
-                el.getAnimations({ subtree: true }).length === 0,
-            )
-          );
-        }),
-      )
-      .toBe(true);
-
-    // Precondition: the headline wraps to exactly two lines at this viewport.
-    // Measured AFTER settle — the reveal cascade's translateY(24px) would
-    // otherwise shift these rects and break the offset assertions below.
-    // (If fonts/wrapping ever shift, fail loudly instead of silently testing
-    // a one-line heading.)
-    const lineRects = await link.evaluate((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return [...range.getClientRects()]
-        .filter((r) => r.width > 1)
-        .map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom }));
-    });
-    expect(lineRects, 'headline wraps to exactly two lines').toHaveLength(2);
-
-    const boxRest = await heading.boundingBox();
-    expect(boxRest).not.toBeNull();
-    expect(boxRest!.height, 'headline link keeps the 44px tap target').toBeGreaterThanOrEqual(44);
-    // Clip with margins: the last line's bar paints ~2–4px BELOW the h3 box.
-    const restClip = {
-      x: Math.max(0, Math.round(boxRest!.x - 2)),
-      y: Math.max(0, Math.round(boxRest!.y - 2)),
-      width: Math.round(boxRest!.width + 4),
-      height: Math.round(boxRest!.height + 10),
-    };
-    const restB64 = (await page.screenshot({ clip: restClip })).toString('base64');
-
-    await link.hover();
-    await expect
-      .poll(() => link.evaluate((el) => getComputedStyle(el).backgroundSize))
-      .toBe('100% 2px'); // exact final value ⇒ the 240ms transition has ended (lift 180ms too)
-
-    // The card lifts −3px, so re-measure: each crop is aligned to its own state.
-    const boxHover = await heading.boundingBox();
-    expect(boxHover).not.toBeNull();
-    const hoverClip = {
-      x: Math.max(0, Math.round(boxHover!.x - 2)),
-      y: Math.max(0, Math.round(boxHover!.y - 2)),
-      width: restClip.width,
-      height: restClip.height,
-    };
-    const hoverB64 = (await page.screenshot({ clip: hoverClip })).toString('base64');
-
-    const result = await page.evaluate(
-      async ({ restB64, hoverB64, lineRects, restClip }) => {
-        const decode = async (b64: string) => {
-          const bin = atob(b64);
-          const arr = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          const bmp = await createImageBitmap(new Blob([arr], { type: 'image/png' }));
-          const canvas = new OffscreenCanvas(bmp.width, bmp.height);
-          const ctx = canvas.getContext('2d')!;
-          ctx.drawImage(bmp, 0, 0);
-          return ctx.getImageData(0, 0, bmp.width, bmp.height);
-        };
-        const rest = await decode(restB64);
-        const hover = await decode(hoverB64);
-        const { data: rd, width, height } = rest;
-        const hd = hover.data;
-
-        // Changed pixels that are BRIGHT on the hover shot = bar paint (the
-        // headline text and background are identical in both crops).
-        const rowCounts = new Array<number>(height).fill(0);
-        const rowMinX = new Array<number>(height).fill(Infinity);
-        const rowMaxX = new Array<number>(height).fill(-Infinity);
-        let changed = 0;
-        for (let y = 0; y < height; y++) {
-          for (let x = 0; x < width; x++) {
-            const i = (y * width + x) * 4;
-            const hr = hd[i] ?? 0;
-            const hg = hd[i + 1] ?? 0;
-            const hb = hd[i + 2] ?? 0;
-            const rr = rd[i] ?? 0;
-            const rg = rd[i + 1] ?? 0;
-            const rb = rd[i + 2] ?? 0;
-            const delta = Math.max(Math.abs(hr - rr), Math.abs(hg - rg), Math.abs(hb - rb));
-            const bright = hr >= 200 && hg >= 200 && hb >= 200;
-            if (delta > 30 && bright) {
-              changed++;
-              rowCounts[y] = (rowCounts[y] ?? 0) + 1;
-              if (x < (rowMinX[y] ?? Infinity)) rowMinX[y] = x;
-              if (x > (rowMaxX[y] ?? -Infinity)) rowMaxX[y] = x;
-            }
-          }
-        }
-
-        // Group rows with real bar paint (≥20 px wide kills isolated AA specks)
-        // into clusters of consecutive rows.
-        const clusters: { top: number; bottom: number; minX: number; maxX: number }[] = [];
-        for (let y = 0; y < height; y++) {
-          if ((rowCounts[y] ?? 0) < 20) continue;
-          const last = clusters[clusters.length - 1];
-          if (last && y - last.bottom <= 1) {
-            last.bottom = y;
-            last.minX = Math.min(last.minX, rowMinX[y] ?? Infinity);
-            last.maxX = Math.max(last.maxX, rowMaxX[y] ?? -Infinity);
-          } else {
-            clusters.push({
-              top: y,
-              bottom: y,
-              minX: rowMinX[y] ?? Infinity,
-              maxX: rowMaxX[y] ?? -Infinity,
-            });
-          }
-        }
-
-        // Line rects relative to the rest crop: each line's left edge and its
-        // bottom edge (y + height — the true text bottom) in clip space. Both
-        // crops share size and each is aligned to its own state's heading box,
-        // so rest-space geometry applies to the hover clusters too.
-        const lines = lineRects.map((r) => ({
-          left: r.x - restClip.x,
-          width: r.width,
-          bottom: r.y + r.height - restClip.y,
-        }));
-        return { width, height, changed, clusters, lines, restClip };
-      },
-      { restB64, hoverB64, lineRects, restClip },
-    );
-
-    // --- Assertions -------------------------------------------------------
-    expect(result.changed, 'the hover produced bar paint').toBeGreaterThan(100);
-    expect(
-      result.clusters.length,
-      'exactly one underline cluster per wrapped line (a single continuous band fails here)',
-    ).toBe(2);
-    for (const cluster of result.clusters) {
-      expect(cluster.bottom - cluster.top + 1, 'each bar is ~2px (+AA)').toBeLessThanOrEqual(4);
-    }
-    const first = result.clusters[0]!;
-    const second = result.clusters[1]!;
-    expect(
-      second.top - first.bottom,
-      'the two bars are separated by the inter-line gap',
-    ).toBeGreaterThan(10);
-
-    // Each cluster matches ITS OWN line's rect (catches slice-vs-clone and any
-    // full-width regression): width ±6px, horizontal center ±4px, top within
-    // 0–6px below its line's text bottom. `line.left`/`line.bottom` are
-    // already rest-clip-relative (mapper above).
-    const pairs = [
-      { cluster: first, line: result.lines[0]! },
-      { cluster: second, line: result.lines[1]! },
-    ];
-    for (const { cluster, line } of pairs) {
-      const clusterWidth = cluster.maxX - cluster.minX + 1;
-      const clusterCenter = (cluster.minX + cluster.maxX) / 2;
-      const lineCenter = line.left + line.width / 2;
-      const lineBottomInClip = line.bottom;
-      expect(
-        Math.abs(clusterWidth - line.width),
-        'bar spans its own line’s width',
-      ).toBeLessThanOrEqual(6);
-      expect(
-        Math.abs(clusterCenter - lineCenter),
-        'bar centered on its own line',
-      ).toBeLessThanOrEqual(4);
-      const offset = cluster.top - lineBottomInClip;
-      expect(
-        offset,
-        `bar sits just below its line’s text (offset=${offset})`,
-      ).toBeGreaterThanOrEqual(0);
-      expect(offset, 'bar is not floating away from its line').toBeLessThanOrEqual(6);
-    }
   });
 
   test('cards stay readable and navigable without JavaScript', async ({ browser }) => {
@@ -1825,10 +1523,10 @@ test.describe('transitions', () => {
       await page.setViewportSize({ width: 1280, height: 720 });
 
       const card = page.locator('.project-card').first();
-      await expect(card.getByText('Preliminary preview · Evidence pending')).toBeVisible();
-      const href = await card.locator('h3 a').getAttribute('href');
+      await expect(card.getByText('View Details')).toBeVisible();
+      const href = await card.locator('.project-card-cta').getAttribute('href');
       expect(href).toBeTruthy();
-      await card.locator('h3 a').click();
+      await card.locator('.project-card-cta').click();
       await expect(page).toHaveURL(
         new RegExp(`${(href ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
       );
@@ -2985,7 +2683,7 @@ test.describe('reveals', () => {
     // readable final state immediately — no invisible focus target.
     await page.evaluate(() => {
       const firstCardLink = document.querySelector<HTMLElement>(
-        '.projects-grid .project-card h3 a',
+        '.projects-grid .project-card .project-card-cta',
       );
       firstCardLink?.focus();
     });
@@ -3004,14 +2702,14 @@ test.describe('reveals', () => {
       .toEqual([{ opacity: '1', animations: 0 }]);
     // The focused element is genuinely focusable and readable.
     await expect(
-      page.locator('.projects-grid .project-card').first().locator('h3 a'),
+      page.locator('.projects-grid .project-card').first().locator('.project-card-cta'),
     ).toBeFocused();
 
     // Focus-settle is idempotent: re-focusing and scrolling away and back
     // never replays the consumed wave.
     await page.evaluate(() => {
       const secondCardLink = document.querySelectorAll<HTMLElement>(
-        '.projects-grid .project-card h3 a',
+        '.projects-grid .project-card .project-card-cta',
       )[1];
       secondCardLink?.focus();
     });

@@ -90,7 +90,13 @@ export async function buildPublicSite() {
       throw new Error(`Static route did not render successfully: ${pathname}`);
     const destination = resolve(dist, `.${pathname}`, 'index.html');
     await mkdir(dirname(destination), { recursive: true });
-    await writeFile(destination, createDocument(page.html, assets, page.status));
+    await writeFile(
+      destination,
+      createDocument(page.html, assets, page.status, {
+        title: page.title,
+        description: page.description,
+      }),
+    );
   }
   const notFound = server.renderPage('/404.html');
   await writeFile(resolve(dist, '404.html'), createDocument(notFound.html, assets, 404));

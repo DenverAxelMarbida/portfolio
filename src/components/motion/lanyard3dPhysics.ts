@@ -19,6 +19,13 @@
  */
 
 export const LANYARD3D_SEGMENT_COUNT = 14;
+/** Most the strap gives when pulled, as a fraction of its natural length. */
+export const LANYARD3D_MAX_STRETCH = 0.25;
+/** Release spring of the stretched strap: about 2.5 Hz, lightly damped. */
+const STRETCH_OMEGA = 2 * Math.PI * 2.5;
+const STRETCH_DAMPING_RATIO = 0.18;
+/** Spin given by a click so the flip turns the way it was pushed, rad/s. */
+const FLIP_IMPULSE = 8;
 export const LANYARD3D_SUBSTEP_SECONDS = 1 / 480;
 export const LANYARD3D_CONSTRAINT_ITERATIONS = 12;
 export const LANYARD3D_MAX_SUBSTEPS = 16;
@@ -90,6 +97,19 @@ export interface Lanyard3dConfig {
   restSnapDistance: number;
   /** Exact-rest handoff: particle speed (visually negligible). */
   restSnapSpeed: number;
+  /** Restoring torque toward front-facing, 1/s². Sine-shaped, so the back
+   *  face is an unstable pose and the badge always falls back to the front. */
+  yawSpring: number;
+  /** Angular velocity gained per world unit the clip is dragged, per unit of
+   *  grab offset across the card width (rad/s). */
+  spinGain: number;
+  /** Depth push: clip z target per unit of lateral drag speed, seconds. */
+  depthGain: number;
+  /** Largest depth excursion of the drag target. */
+  depthMax: number;
+  /** Strap bending stiffness: neighbouring-but-one rope particles may not
+   *  come closer than this fraction of two rest lengths. */
+  bendMinRatio: number;
 }
 
 export function createLanyard3dConfig(
@@ -151,6 +171,11 @@ export function createLanyard3dConfig(
     // the frame loop pin the exact rest state.
     restSnapDistance: 0.002 * scale,
     restSnapSpeed: 0.03 * scale,
+    yawSpring: 8,
+    spinGain: 90 / scale,
+    depthGain: 0.05,
+    depthMax: 0.3 * strapLength,
+    bendMinRatio: 0.94,
   };
 }
 
@@ -159,6 +184,11 @@ export interface Lanyard3dState {
   rope: Lanyard3dParticle[];
   /** Card corners: [topLeft, topRight, bottomRight, bottomLeft]. */
   corners: [Lanyard3dParticle, Lanyard3dParticle, Lanyard3dParticle, Lanyard3dParticle];
+  /** Strap length as a multiple of its natural length (1 unless pulled). */
+  stretch: number;
+  stretchVelocity: number;
+  /** Which face settles toward the viewer: 1 front, -1 back. */
+  facing: 1 | -1;
 }
 
 export interface Lanyard3dStepOptions {
@@ -166,6 +196,9 @@ export interface Lanyard3dStepOptions {
   config: Lanyard3dConfig;
   dragging?: boolean;
   target?: Vec3 | null;
+  /** Where the card was grabbed across its width, -0.5 (left edge) to 0.5
+   *  (right edge). An off-centre grab spins the badge as it is dragged. */
+  grabArm?: number;
 }
 
 function particle(position: Vec3): Lanyard3dParticle {
@@ -190,6 +223,9 @@ function copyParticle(particle: Lanyard3dParticle): Lanyard3dParticle {
 
 function copyState(state: Lanyard3dState): Lanyard3dState {
   return {
+    stretch: state.stretch,
+    stretchVelocity: state.stretchVelocity,
+    facing: state.facing,
     rope: state.rope.map(copyParticle),
     corners: [
       copyParticle(state.corners[0]),
@@ -204,19 +240,26 @@ function distance(a: Vec3, b: Vec3): number {
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
-export function createLanyard3dRestState(config: Lanyard3dConfig): Lanyard3dState {
+export function createLanyard3dRestState(
+  config: Lanyard3dConfig,
+  facing: 1 | -1 = 1,
+): Lanyard3dState {
   const rope: Lanyard3dParticle[] = [];
   for (let i = 0; i <= LANYARD3D_SEGMENT_COUNT; i += 1) {
     rope.push(particle({ x: 0, y: -config.segmentRestLength * i, z: 0 }));
   }
   const top = -config.strapLength;
+  const half = (facing * config.cardWidth) / 2;
   return {
+    stretch: 1,
+    stretchVelocity: 0,
+    facing,
     rope,
     corners: [
-      particle({ x: -config.cardWidth / 2, y: top, z: 0 }),
-      particle({ x: config.cardWidth / 2, y: top, z: 0 }),
-      particle({ x: config.cardWidth / 2, y: top - config.cardHeight, z: 0 }),
-      particle({ x: -config.cardWidth / 2, y: top - config.cardHeight, z: 0 }),
+      particle({ x: -half, y: top, z: 0 }),
+      particle({ x: half, y: top, z: 0 }),
+      particle({ x: half, y: top - config.cardHeight, z: 0 }),
+      particle({ x: -half, y: top - config.cardHeight, z: 0 }),
     ],
   };
 }
@@ -277,6 +320,9 @@ export function createLanyard3dDropState(config: Lanyard3dConfig): Lanyard3dStat
   const topLeft = offset(clip, right, -halfWidth);
   const topRight = offset(clip, right, halfWidth);
   return {
+    stretch: 1,
+    stretchVelocity: 0,
+    facing: 1,
     rope,
     corners: [
       particle(topLeft),
@@ -339,12 +385,37 @@ function constrainTension(
   b.position.z -= dz * correction;
 }
 
+/** Compression-only constraint: pushes two particles apart when closer than
+ * `min`. `pinned` keeps the first endpoint fixed (the anchor). */
+function constrainCompression(
+  a: Lanyard3dParticle,
+  b: Lanyard3dParticle,
+  min: number,
+  pinned: boolean,
+): void {
+  const dx = b.position.x - a.position.x;
+  const dy = b.position.y - a.position.y;
+  const dz = b.position.z - a.position.z;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist >= min || dist < 1e-12) return;
+  const correction = ((dist - min) / dist) * (pinned ? 1 : 0.5);
+  if (!pinned) {
+    a.position.x += dx * correction;
+    a.position.y += dy * correction;
+    a.position.z += dz * correction;
+  }
+  b.position.x -= dx * correction;
+  b.position.y -= dy * correction;
+  b.position.z -= dz * correction;
+}
+
 function solveConstraints(state: Lanyard3dState, config: Lanyard3dConfig): void {
-  const rest = config.segmentRestLength;
+  const rest = config.segmentRestLength * state.stretch;
   const clip = state.rope[LANYARD3D_SEGMENT_COUNT]!;
   const halfWidth = config.cardWidth / 2;
   const diagonal = Math.hypot(config.cardWidth, config.cardHeight);
   const iterations = config.ropeIterations;
+  const bendMin = 2 * rest * config.bendMinRatio;
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     // Alternating sweep directions: a single direction diffuses corrections
     // slowly down the loaded chain (the residual sag is a fixed point of the
@@ -358,6 +429,11 @@ function solveConstraints(state: Lanyard3dState, config: Lanyard3dConfig): void 
       for (let i = LANYARD3D_SEGMENT_COUNT; i >= 1; i -= 1) {
         constrainTension(state.rope[i - 1]!, state.rope[i]!, rest, i === 1);
       }
+    }
+    // Bending stiffness: a compression-only i <-> i+2 constraint stops the
+    // strap folding into a kink while it still swings freely.
+    for (let i = 2; i <= LANYARD3D_SEGMENT_COUNT; i += 1) {
+      constrainCompression(state.rope[i - 2]!, state.rope[i]!, bendMin, i === 2);
     }
     constrainDistance(clip, state.corners[0], halfWidth);
     constrainDistance(clip, state.corners[1], halfWidth);
@@ -382,11 +458,58 @@ function solveConstraints(state: Lanyard3dState, config: Lanyard3dConfig): void 
   state.rope[0]!.previous = { x: 0, y: 0, z: 0 };
 }
 
+/** Strap length for one substep: follows the pull while dragged (rubber-band
+ * resistance, never past the maximum), rings as a damped spring once let go.
+ * The strap only pulls, so a shortening strap throws the card upward and the
+ * card falls back onto it: that is the bounce. */
+function stepStretch(state: Lanyard3dState, config: Lanyard3dConfig, target: Vec3 | null): void {
+  const dt = LANYARD3D_SUBSTEP_SECONDS;
+  const length = state.stretch;
+  if (target) {
+    const reach = Math.hypot(target.x, target.y, target.z);
+    const excess = Number.isFinite(reach) ? Math.max(0, reach - config.strapLength) : 0;
+    const goal =
+      1 + LANYARD3D_MAX_STRETCH * Math.tanh(excess / (config.strapLength * LANYARD3D_MAX_STRETCH));
+    const limit = (config.maxDragSpeed * dt) / config.strapLength;
+    const step = (goal - length) * (1 - Math.exp(-config.dragFollowRate * dt));
+    state.stretch = length + Math.max(-limit, Math.min(limit, step));
+    state.stretchVelocity = (state.stretch - length) / dt;
+    return;
+  }
+  if (length === 1 && state.stretchVelocity === 0) return;
+  state.stretchVelocity +=
+    (-STRETCH_OMEGA * STRETCH_OMEGA * (length - 1) -
+      2 * STRETCH_DAMPING_RATIO * STRETCH_OMEGA * state.stretchVelocity) *
+    dt;
+  state.stretch = Math.min(
+    1 + LANYARD3D_MAX_STRETCH,
+    Math.max(1 - LANYARD3D_MAX_STRETCH / 2, length + state.stretchVelocity * dt),
+  );
+  if (Math.abs(state.stretch - 1) < 1e-4 && Math.abs(state.stretchVelocity) < 2e-3) {
+    state.stretch = 1;
+    state.stretchVelocity = 0;
+  }
+}
+
+/** Turns the badge over. `direction` is the way the click pushed it. */
+export function flipLanyard3d(state: Lanyard3dState, direction: 1 | -1): Lanyard3dState {
+  const next = copyState(state);
+  next.facing = state.facing === 1 ? -1 : 1;
+  const clip = next.rope[LANYARD3D_SEGMENT_COUNT]!.position;
+  const turn = direction * FLIP_IMPULSE * LANYARD3D_SUBSTEP_SECONDS;
+  for (const corner of next.corners) {
+    corner.previous.x -= turn * (corner.position.z - clip.z);
+    corner.previous.z += turn * (corner.position.x - clip.x);
+  }
+  return next;
+}
+
 function stepSubstep(
   state: Lanyard3dState,
   config: Lanyard3dConfig,
   dragging: boolean,
   target: Vec3 | null,
+  grabArm: number,
 ): Lanyard3dState {
   const next = copyState(state);
   const damp = Math.exp(-config.damping * LANYARD3D_SUBSTEP_SECONDS);
@@ -416,11 +539,35 @@ function stepSubstep(
   };
 
   for (let i = 1; i <= LANYARD3D_SEGMENT_COUNT; i += 1) integrate(next.rope[i]!);
-  next.corners.forEach(integrate);
+
+  // Yaw: the card spins about the vertical axis through the clip. A spring
+  // turns it back to the face that is up (sine near rest, constant beyond a
+  // quarter turn so the opposite face still has torque). Increments are rigid rotations:
+  // dv = dω·dt·(rz, 0, -rx). Swing damping applies to the spin too (lighter
+  // yaw damping breaks the over-the-top wrap guard, see the release tests).
+  const clip0 = state.rope[LANYARD3D_SEGMENT_COUNT]!.position;
+  const yawError = cardYawError(state);
+  const pull = Math.abs(yawError) < Math.PI / 2 ? Math.sin(yawError) : Math.sign(yawError);
+  const springStep =
+    config.yawSpring * -pull * LANYARD3D_SUBSTEP_SECONDS * LANYARD3D_SUBSTEP_SECONDS;
+  for (const corner of next.corners) {
+    corner.previous.x -= springStep * (corner.position.z - clip0.z);
+    corner.previous.z += springStep * (corner.position.x - clip0.x);
+    integrate(corner);
+  }
+
+  stepStretch(next, config, dragging ? target : null);
 
   if (dragging && target) {
-    const clampedTarget = clampLanyard3dTarget(target, config);
     const clip = next.rope[LANYARD3D_SEGMENT_COUNT]!;
+    // Depth push: lateral drag speed leans the target toward or away from the
+    // camera, so a flick swings in depth instead of in the screen plane only.
+    const lateral = (clip.position.x - clip.previous.x) / LANYARD3D_SUBSTEP_SECONDS;
+    const depth = Math.min(
+      config.depthMax,
+      Math.max(-config.depthMax, -config.depthGain * lateral),
+    );
+    const clampedTarget = clampLanyard3dTarget({ ...target, z: target.z + depth }, config);
     // Critically damped exponential follow (dragFollowRate): every substep
     // the clip covers a fixed fraction of its remaining distance to the
     // pointer target, so the follow speed decays smoothly as the pointer
@@ -458,6 +605,17 @@ function stepSubstep(
       y: clip.position.y - implied.y,
       z: clip.position.z - implied.z,
     };
+    // Off-centre grab: dragging sideways by an edge spins the card about the
+    // strap axis (rigid rotation, one increment per substep).
+    const dOmega = -config.spinGain * grabArm * implied.x * LANYARD3D_SUBSTEP_SECONDS;
+    if (dOmega !== 0) {
+      for (const corner of next.corners) {
+        const rx = corner.position.x - clip.position.x;
+        const rz = corner.position.z - clip.position.z;
+        corner.previous.x -= dOmega * rz;
+        corner.previous.z += dOmega * rx;
+      }
+    }
   }
 
   // Plain verlet: implied velocity comes from the position delta, so the
@@ -490,7 +648,7 @@ export function stepLanyard3d(
   // rest, so pinning the exact rest pose keeps rest a true fixed point of
   // the frame loop without a visible step.
   if (!options.dragging && isLanyard3dSettled(state, config)) {
-    return createLanyard3dRestState(config);
+    return createLanyard3dRestState(config, state.facing);
   }
   // Continuous settle (CP7 refinement): once the residual swing is slow and
   // near rest, stop integrating — the near-equilibrium limit cycle would
@@ -504,7 +662,9 @@ export function stepLanyard3d(
     // A blended pose can already satisfy the handoff gate without being the
     // exact rest pose; pin the exact pose there so "settled" and "rest" stay
     // the same state (the step is sub-pixel by the gate's own definition).
-    return isLanyard3dSettled(blended, config) ? createLanyard3dRestState(config) : blended;
+    return isLanyard3dSettled(blended, config)
+      ? createLanyard3dRestState(config, state.facing)
+      : blended;
   }
   const substeps = Math.min(
     LANYARD3D_MAX_SUBSTEPS,
@@ -512,10 +672,16 @@ export function stepLanyard3d(
   );
   let current = state;
   for (let s = 0; s < substeps; s += 1) {
-    current = stepSubstep(current, config, options.dragging === true, options.target ?? null);
+    current = stepSubstep(
+      current,
+      config,
+      options.dragging === true,
+      options.target ?? null,
+      options.grabArm ?? 0,
+    );
   }
   if (!options.dragging && isLanyard3dSettled(current, config)) {
-    return createLanyard3dRestState(config);
+    return createLanyard3dRestState(config, current.facing);
   }
   return current;
 }
@@ -531,6 +697,20 @@ function cardCenter(state: Lanyard3dState): Vec3 {
 
 function speedOf(particle: Lanyard3dParticle): number {
   return distance(particle.position, particle.previous) / LANYARD3D_SUBSTEP_SECONDS;
+}
+
+/** Yaw away from the face that is up, about the vertical axis, in (-π, π]. */
+function cardYawError(state: Lanyard3dState): number {
+  const c = state.corners;
+  return Math.atan2(
+    state.facing * -(c[1].position.z - c[0].position.z),
+    state.facing * (c[1].position.x - c[0].position.x),
+  );
+}
+
+/** The strap is back at its natural length and no longer ringing. */
+function isStretchSettled(state: Lanyard3dState): boolean {
+  return Math.abs(state.stretch - 1) < 2e-3 && Math.abs(state.stretchVelocity) < 2e-2;
 }
 
 function cardTiltDeg(state: Lanyard3dState): number {
@@ -571,6 +751,8 @@ function isLanyard3dSettleCandidate(state: Lanyard3dState, config: Lanyard3dConf
     z: 0,
   };
   if (distance(cardCenter(state), restCenter) >= config.restDistance) return false;
+  if (!isStretchSettled(state)) return false;
+  if (Math.abs(cardYawError(state)) >= (config.restTiltDeg * Math.PI) / 180) return false;
   return cardTiltDeg(state) < config.restTiltDeg;
 }
 
@@ -591,7 +773,8 @@ export function isLanyard3dSettled(state: Lanyard3dState, config: Lanyard3dConfi
     z: 0,
   };
   if (distance(cardCenter(state), restCenter) >= config.restSnapDistance) return false;
-  const rest = createLanyard3dRestState(config);
+  if (!isStretchSettled(state)) return false;
+  const rest = createLanyard3dRestState(config, state.facing);
   if (
     state.corners.some(
       (corner, i) =>
@@ -611,7 +794,7 @@ function blendTowardRest(
   config: Lanyard3dConfig,
   alpha: number,
 ): Lanyard3dState {
-  const rest = createLanyard3dRestState(config);
+  const rest = createLanyard3dRestState(config, state.facing);
   const mix = (from: Vec3, to: Vec3): Vec3 => ({
     x: from.x + (to.x - from.x) * alpha,
     y: from.y + (to.y - from.y) * alpha,
@@ -624,6 +807,9 @@ function blendTowardRest(
     previous: mix(particle.previous, restParticle.position),
   });
   return {
+    stretch: state.stretch + (1 - state.stretch) * alpha,
+    stretchVelocity: state.stretchVelocity * (1 - alpha),
+    facing: state.facing,
     rope: state.rope.map((particle, index) => blendParticle(particle, rest.rope[index]!)),
     corners: state.corners.map((corner, index) => blendParticle(corner, rest.corners[index]!)) as [
       Lanyard3dParticle,

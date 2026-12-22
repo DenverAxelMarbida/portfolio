@@ -17,6 +17,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadEnv } from 'vite';
 import { containedFile, workspaceRoot } from './content/files.ts';
+import { STACK_FILE_PATHS } from './generate-stack-icons.ts';
 import { mediaReferences, publicManifest, validateContent } from './content/generate.ts';
 
 async function files(root: string, prefix = ''): Promise<string[]> {
@@ -104,7 +105,8 @@ export async function checkPublicArtifacts() {
     throw new Error('Public manifest differs from validated projection');
   const media = new Set(expected.projects.flatMap(mediaReferences));
   if (expected.profile.image) media.add(expected.profile.image.assetPath);
-  const expectedMedia = [...media].sort();
+  // The technology logos are generated files, not authored media: listed here only for the inventory checks.
+  const expectedMedia = [...media, ...STACK_FILE_PATHS].sort();
   if (!isDeepStrictEqual(await files(join(generated, 'media')), expectedMedia))
     throw new Error('Generated media differs from public allowlist');
   if (!isDeepStrictEqual(await files(join(dist, 'media')), expectedMedia))

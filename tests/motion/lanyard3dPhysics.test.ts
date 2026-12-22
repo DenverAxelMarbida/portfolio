@@ -4,6 +4,8 @@ import {
   LANYARD3D_SEGMENT_COUNT,
   LANYARD3D_SUBSTEP_SECONDS,
   clampLanyard3dTarget,
+  LANYARD3D_MAX_STRETCH,
+  flipLanyard3d,
   createLanyard3dConfig,
   createLanyard3dDropState,
   createLanyard3dRestState,
@@ -67,7 +69,9 @@ function maxRopeStretch(state: Lanyard3dState, config: Lanyard3dConfig): number 
   let worst = 0;
   for (let i = 1; i < state.rope.length; i += 1) {
     const stretch =
-      distance(state.rope[i]!.position, state.rope[i - 1]!.position) / config.segmentRestLength - 1;
+      distance(state.rope[i]!.position, state.rope[i - 1]!.position) /
+        (config.segmentRestLength * state.stretch) -
+      1;
     worst = Math.max(worst, stretch);
   }
   const clip = state.rope[state.rope.length - 1]!.position;
@@ -759,5 +763,154 @@ describe('lanyard3d constants', () => {
     expect(LANYARD3D_SUBSTEP_SECONDS).toBeCloseTo(1 / 480, 12);
     expect(LANYARD3D_CONSTRAINT_ITERATIONS).toBeGreaterThanOrEqual(3);
     expect(LANYARD3D_CONSTRAINT_ITERATIONS).toBeLessThanOrEqual(12);
+  });
+});
+
+describe('lanyard3d true 3D drag (Refinement F T7)', () => {
+  /** Drags the clip sideways along an arc, then releases and runs `after` s. */
+  function flick(grabArm: number, after = 0): { state: Lanyard3dState; maxYawDeg: number } {
+    let state = createLanyard3dRestState(CONFIG);
+    let maxYaw = 0;
+    const track = () => {
+      const f = lanyard3dCardFrame(state);
+      maxYaw = Math.max(maxYaw, (Math.abs(Math.atan2(-f.right.z, f.right.x)) * 180) / Math.PI);
+    };
+    for (let i = 0; i < 24; i += 1) {
+      const t = i / 24;
+      state = stepLanyard3d(state, {
+        dtSeconds: 1 / 60,
+        config: CONFIG,
+        dragging: true,
+        target: { x: 0.45 * t, y: -0.5 + 0.12 * t, z: 0 },
+        grabArm,
+      });
+      track();
+    }
+    for (let i = 0; i < Math.round(after * 60); i += 1) {
+      state = stepLanyard3d(state, { dtSeconds: 1 / 60, config: CONFIG });
+      track();
+    }
+    return { state, maxYawDeg: maxYaw };
+  }
+
+  test('an edge grab spins the badge about the strap axis; a centre grab barely does', () => {
+    const edge = flick(0.5, 1.5);
+    const centre = flick(0, 1.5);
+    expect(edge.maxYawDeg).toBeGreaterThan(95);
+    expect(centre.maxYawDeg).toBeLessThan(15);
+  });
+
+  test('the left and right edges spin opposite ways', () => {
+    const yawSign = (arm: number) => {
+      const f = lanyard3dCardFrame(flick(arm).state);
+      return Math.sign(f.right.z);
+    };
+    expect(yawSign(0.5)).toBe(-yawSign(-0.5));
+  });
+
+  test('a spun badge always falls back to front-facing and the exact rest pose', () => {
+    let state = flick(0.5).state;
+    state = run(state, 20);
+    expect(isLanyard3dSettled(state, CONFIG)).toBe(true);
+    expect(lanyard3dCardFrame(state).right.x).toBeCloseTo(1, 5);
+  });
+
+  test('lateral drag speed pushes the target into depth, then eases back', () => {
+    const state = flick(0).state;
+    const clipZ = state.rope[LANYARD3D_SEGMENT_COUNT]!.position.z;
+    expect(Math.abs(clipZ)).toBeGreaterThan(0.005);
+    expect(Math.abs(clipZ)).toBeLessThanOrEqual(CONFIG.depthMax + CONFIG.strapLength * 0.3);
+  });
+
+  test('the strap never folds tighter than the bending limit during a hard flick', () => {
+    let state = flick(0.5).state;
+    let worst = Infinity;
+    for (let i = 0; i < 120; i += 1) {
+      state = stepLanyard3d(state, FREE_OPTIONS);
+      for (let k = 2; k <= LANYARD3D_SEGMENT_COUNT; k += 1) {
+        worst = Math.min(
+          worst,
+          distance(state.rope[k - 2]!.position, state.rope[k]!.position) /
+            (2 * CONFIG.segmentRestLength),
+        );
+      }
+    }
+    expect(worst).toBeGreaterThan(CONFIG.bendMinRatio - 0.05);
+  });
+
+  test('spin is deterministic and keeps the card rigid', () => {
+    const a = flick(0.5, 1).state;
+    const b = flick(0.5, 1).state;
+    expect(a).toEqual(b);
+    expect(maxCardDeformation(a, CONFIG)).toBeLessThan(0.01);
+  });
+});
+
+describe('lanyard3d pull and bounce (Task 8b)', () => {
+  const pull = (depth: number) =>
+    run(createLanyard3dRestState(CONFIG), 1, {
+      dtSeconds: 1 / 60,
+      config: CONFIG,
+      dragging: true,
+      target: { x: 0, y: -CONFIG.strapLength * depth, z: 0 },
+    });
+
+  test('a downward pull stretches the strap, giving less the harder it is pulled', () => {
+    const [light, firm, hard] = [pull(1.1), pull(1.2), pull(1.3)].map((s) => s.stretch);
+    expect(light).toBeGreaterThan(1.05);
+    expect(hard).toBeLessThanOrEqual(1 + LANYARD3D_MAX_STRETCH);
+    expect(firm! - light!).toBeGreaterThan(hard! - firm!);
+    // The card really moves down with the strap.
+    const clip = pull(1.3).rope[LANYARD3D_SEGMENT_COUNT]!.position;
+    expect(-clip.y).toBeGreaterThan(CONFIG.strapLength * 1.1);
+  });
+
+  test('a released pull bounces with shrinking peaks, lifts the card, then rests', () => {
+    let state = pull(1.3);
+    const restY = cardCenter(createLanyard3dRestState(CONFIG)).y;
+    const peaks: number[] = [];
+    let previous = state.stretch - 1;
+    let extreme = Math.abs(previous);
+    let highest = -Infinity;
+    for (let i = 0; i < 60 * 8; i += 1) {
+      state = stepLanyard3d(state, FREE_OPTIONS);
+      const now = state.stretch - 1;
+      highest = Math.max(highest, cardCenter(state).y);
+      if (now * previous < 0) {
+        peaks.push(extreme);
+        extreme = 0;
+      }
+      extreme = Math.max(extreme, Math.abs(now));
+      previous = now;
+    }
+    expect(peaks.length).toBeGreaterThanOrEqual(3);
+    expect(peaks[2]!).toBeLessThan(peaks[0]!);
+    expect(highest).toBeGreaterThan(restY + 0.02);
+    expect(state).toEqual(createLanyard3dRestState(CONFIG));
+  });
+});
+
+describe('lanyard3d click to flip (Task 8b)', () => {
+  const settle = (state: Lanyard3dState) => run(state, 10);
+
+  test('a flip rests on the back face, a second one on the front, either direction', () => {
+    for (const direction of [1, -1] as const) {
+      const back = settle(flipLanyard3d(createLanyard3dRestState(CONFIG), direction));
+      expect(back).toEqual(createLanyard3dRestState(CONFIG, -1));
+      expect(lanyard3dCardFrame(back).right.x).toBeCloseTo(-1, 5);
+      const front = settle(flipLanyard3d(back, direction));
+      expect(front).toEqual(createLanyard3dRestState(CONFIG));
+    }
+  });
+
+  test('the click side sets which way the card turns, and it keeps moving', () => {
+    const turn = (direction: 1 | -1) =>
+      lanyard3dCardFrame(run(flipLanyard3d(createLanyard3dRestState(CONFIG), direction), 0.2)).right
+        .z;
+    expect(Math.sign(turn(1))).toBe(-Math.sign(turn(-1)));
+    const swinging = run(createLanyard3dDropState(CONFIG), 0.3);
+    const flipped = run(flipLanyard3d(swinging, 1), 0.2);
+    expect(maxParticleSpeed(flipped)).toBeGreaterThan(CONFIG.restSpeed);
+    expect(settle(flipped)).toEqual(createLanyard3dRestState(CONFIG, -1));
   });
 });

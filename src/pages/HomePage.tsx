@@ -11,25 +11,43 @@ import { StackIcon, type StackIconName } from '../components/icons/StackIcon';
 import { GmailGlyph } from '../components/icons/GmailGlyph';
 import { ContactForm } from '../components/contact/ContactForm';
 
-const TECH_STACK: readonly { icon: StackIconName; label: string }[] = [
-  { icon: 'react', label: 'React' },
-  { icon: 'tailwindcss', label: 'Tailwind CSS' },
-  { icon: 'flutter', label: 'Flutter' },
-  { icon: 'js', label: 'Javascript' },
-  { icon: 'typescript', label: 'Typescript' },
-  { icon: 'firebase', label: 'Firebase' },
-  { icon: 'git', label: 'Git' },
-  { icon: 'github', label: 'Github' },
-  { icon: 'vitejs', label: 'Vite' },
-  { icon: 'vercel', label: 'Vercel' },
-  { icon: 'python', label: 'Python' },
-  { icon: 'html5', label: 'HTML5' },
-  { icon: 'css3', label: 'CSS3' },
-  { icon: 'nodejs', label: 'Node JS' },
-  { icon: 'claude', label: 'Claude' },
-  { icon: 'openai', label: 'ChatGPT' },
-  { icon: 'gemini', label: 'Gemini' },
-  { icon: 'angular', label: 'Angular' },
+const TECH_STACK: readonly {
+  group: string;
+  items: readonly { icon: StackIconName; label: string }[];
+}[] = [
+  {
+    group: 'Frontend',
+    items: [
+      { icon: 'react', label: 'React' },
+      { icon: 'angular', label: 'Angular' },
+      { icon: 'typescript', label: 'Typescript' },
+      { icon: 'js', label: 'Javascript' },
+      { icon: 'tailwindcss', label: 'Tailwind CSS' },
+      { icon: 'vitejs', label: 'Vite' },
+      { icon: 'html5', label: 'HTML5' },
+      { icon: 'css3', label: 'CSS3' },
+    ],
+  },
+  { group: 'Mobile', items: [{ icon: 'flutter', label: 'Flutter' }] },
+  {
+    group: 'Backend & Cloud',
+    items: [
+      { icon: 'nodejs', label: 'Node JS' },
+      { icon: 'python', label: 'Python' },
+      { icon: 'firebase', label: 'Firebase' },
+      { icon: 'vercel', label: 'Vercel' },
+      { icon: 'git', label: 'Git' },
+      { icon: 'github', label: 'Github' },
+    ],
+  },
+  {
+    group: 'AI tooling',
+    items: [
+      { icon: 'claude', label: 'Claude' },
+      { icon: 'openai', label: 'ChatGPT' },
+      { icon: 'gemini', label: 'Gemini' },
+    ],
+  },
 ];
 
 const WORKFLOW = [
@@ -89,9 +107,17 @@ export function HomePage({ manifest }: { manifest: PublicManifest }) {
             <a className="button button-primary" href="#projects">
               Explore My Projects
             </a>
-            <a className="button button-secondary" href={profile.github} target="_blank">
+            <a className="button button-secondary" href="#contact">
+              Get in touch
+            </a>
+            <a
+              className="button button-secondary button-icon"
+              href={profile.github}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="View GitHub"
+            >
               <StackIcon name="github" />
-              View GitHub
             </a>
           </div>
         </HeroEntrance>
@@ -113,7 +139,7 @@ export function HomePage({ manifest }: { manifest: PublicManifest }) {
             mobile stacked layout. */}
         <Reveal>
           <ParallaxHeading as="h2" id="projects-heading" data-reveal-item="0">
-            Project previews
+            Projects I built
           </ParallaxHeading>
         </Reveal>
         {projects.length === 0 ? (
@@ -175,19 +201,26 @@ export function HomePage({ manifest }: { manifest: PublicManifest }) {
               Full-stack delivery guided by AI-assisted workflows, from early framing through
               implementation, review and documentation.
             </p>
-            <p className="stack-label">My Tech Stack</p>
-            <ul className="stack-list">
-              {TECH_STACK.map((item) => (
-                <li key={item.label}>
-                  <StackIcon
-                    name={item.icon}
-                    label={item.label}
-                    title={item.label}
-                    className="stack-icon"
-                  />
-                </li>
+            <div className="stack-groups">
+              {TECH_STACK.map((g) => (
+                <div key={g.group} className="stack-group">
+                  <p className="stack-label">{g.group}</p>
+                  <ul className="stack-list">
+                    {g.items.map((item) => (
+                      <li key={item.label}>
+                        <StackIcon
+                          name={item.icon}
+                          label={item.label}
+                          title={item.label}
+                          className="stack-icon"
+                        />
+                        <span aria-hidden="true">{item.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
           </div>
         </Reveal>
 
@@ -224,33 +257,40 @@ export function HomePage({ manifest }: { manifest: PublicManifest }) {
         aria-labelledby="contact-heading"
         tabIndex={-1}
       >
-        <Reveal>
-          <p className="contact-eyebrow" data-reveal-item="0">
-            HAVE A PROJECT IN MIND?
-          </p>
-          <ParallaxHeading as="h2" id="contact-heading" data-reveal-item="1">
-            Let&apos;s build something meaningful.
-          </ParallaxHeading>
-          <p className="contact-intro" data-reveal-item="2">
-            Have an idea, an opportunity, or a problem worth solving? I&apos;d be glad to hear about
-            it. Send me a message and let&apos;s start a conversation.
-          </p>
-        </Reveal>
-        <Reveal>
-          <div data-reveal-item="0">
-            <ContactForm />
-          </div>
-          <div className="contact-secondary" data-reveal-item="1">
-            <a className="footer-icon-link" href={profile.github}>
-              <StackIcon name="github" />
-              GitHub
-            </a>
-            <a className="footer-icon-link" href={`mailto:${profile.email}`}>
-              <GmailGlyph />
-              {profile.email}
-            </a>
-          </div>
-        </Reveal>
+        <div className="contact-layout">
+          <Reveal>
+            <p className="contact-eyebrow" data-reveal-item="0">
+              HAVE A PROJECT IN MIND?
+            </p>
+            <ParallaxHeading as="h2" id="contact-heading" data-reveal-item="1">
+              Let&apos;s build something meaningful.
+            </ParallaxHeading>
+            <p className="contact-intro" data-reveal-item="2">
+              Have an idea, an opportunity, or a problem worth solving? I&apos;d be glad to hear
+              about it. Send me a message and let&apos;s start a conversation.
+            </p>
+            <div className="contact-secondary" data-reveal-item="3">
+              <a
+                className="footer-icon-link"
+                href={profile.github}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <StackIcon name="github" />
+                GitHub
+              </a>
+              <a className="footer-icon-link" href={`mailto:${profile.email}`}>
+                <GmailGlyph />
+                {profile.email}
+              </a>
+            </div>
+          </Reveal>
+          <Reveal>
+            <div className="glass contact-glass" data-reveal-item="0">
+              <ContactForm />
+            </div>
+          </Reveal>
+        </div>
       </section>
     </article>
   );

@@ -1,162 +1,104 @@
-import { Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { useEffect, useLayoutEffect } from 'react';
+import {
+  Link,
+  NavigationType,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+  useParams,
+} from 'react-router-dom';
+import { pageHead } from './pageHead';
+import { REVEAL_JUMP_WINDOW_MS } from '../components/motion/revealPolicy';
 import { getStaticPaths } from './staticPaths';
 import { SiteLayout } from './SiteLayout';
 import { manifest } from '../content/manifest';
 import { HomePage } from '../pages/HomePage';
-import { getProjectBySlug } from '../content/selectors';
-import { ProjectMedia } from '../components/projects/ProjectMedia';
+import { getProjectBySlug, getPublishedProjects } from '../content/selectors';
+import { ProjectPage } from '../pages/ProjectPage';
 import { MotionPreferencesProvider } from '../components/motion/MotionPreferences';
-import type { Claim } from '../../scripts/content/schema';
 
 function NotFound() {
   return (
     <>
       <h1>Page not found</h1>
       <p>That page is unavailable.</p>
-      <a href="/">Back to home</a>
+      <Link to="/">Back to home</Link>
     </>
   );
 }
 
-function ClaimText({ claim }: { claim: Claim }) {
-  return (
-    <p>
-      {claim.basis === 'proposed'
-        ? 'Intent: '
-        : claim.basis === 'owner-provided'
-          ? 'Owner-provided: '
-          : 'Verified claim: '}
-      {claim.text}
-    </p>
-  );
-}
-
-function ProjectDetailPage() {
+function ProjectRoute() {
   const { slug } = useParams();
   const project = getProjectBySlug(manifest, slug ?? '');
   if (!project) return <NotFound />;
-  return (
-    <article className="project-detail">
-      <header>
-        <h1>{project.headline}</h1>
-        <p>{project.displayName}</p>
-        <p>{project.summary}</p>
-        <p className="project-card-status">
-          {project.publication.readiness === 'preliminary'
-            ? 'Preliminary preview · Evidence pending'
-            : 'Reviewed project preview'}
-        </p>
-        <p>
-          Project status:{' '}
-          {project.projectStatus === 'unknown' ? 'Not established' : project.projectStatus}
-        </p>
-      </header>
-      {project.problem && (
-        <section>
-          <h2>Problem</h2>
-          <ClaimText claim={project.problem} />
-        </section>
-      )}
-      {project.proposedSolution && (
-        <section>
-          <h2>Proposed solution</h2>
-          <ClaimText claim={project.proposedSolution} />
-        </section>
-      )}
-      {(
-        [
-          ['Intended outcomes', project.intendedOutcomes],
-          ['Verified outcomes', project.verifiedOutcomes],
-          ['Contributions', project.contributions],
-        ] as const
-      ).map(
-        ([title, claims]) =>
-          claims.length > 0 && (
-            <section key={title}>
-              <h2>{title}</h2>
-              {claims.map((claim, index) => (
-                <ClaimText key={index} claim={claim} />
-              ))}
-            </section>
-          ),
-      )}
-      {project.technologies.length > 0 && (
-        <section>
-          <h2>Technologies</h2>
-          <ul>
-            {project.technologies.map((technology) => (
-              <li key={technology.name}>{technology.name}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <ProjectMedia
-        screenshots={project.screenshots}
-        label={`${project.displayName} screenshots`}
-      />
-      {project.architecture && (
-        <section>
-          <h2>Architecture</h2>
-          <ClaimText claim={project.architecture.summary} />
-          {project.architecture.decisions.map((claim, index) => (
-            <ClaimText key={index} claim={claim} />
-          ))}
-          {project.architecture.diagrams.length > 0 && (
-            <ProjectMedia
-              screenshots={project.architecture.diagrams}
-              label={`${project.displayName} architecture diagrams`}
-            />
-          )}
-        </section>
-      )}
-      {(
-        [
-          ['Repositories', project.repositories],
-          ['Live demos', project.liveDemos],
-          ['APK downloads', project.apkDownloads],
-        ] as const
-      ).map(
-        ([title, links]) =>
-          links.length > 0 && (
-            <section key={title}>
-              <h2>{title}</h2>
-              <ul>
-                {links.map((link) => (
-                  <li key={link.url}>
-                    <a href={link.url}>{link.label}</a>
-                    {'version' in link && link.version && <p>Version: {link.version}</p>}
-                    {'sha256' in link && link.sha256 && <p>SHA-256: {link.sha256}</p>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ),
-      )}
-      {project.evidence.length > 0 && (
-        <section>
-          <h2>Sources</h2>
-          <ul>
-            {project.evidence.map((source) => (
-              <li key={source.id}>
-                {source.url ? <a href={source.url}>{source.label}</a> : source.label}
-                {source.checkedAt && <span> (checked {source.checkedAt})</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <a href="/#projects">Back to projects</a>
-    </article>
-  );
+  const all = getPublishedProjects(manifest);
+  const at = all.indexOf(project);
+  const previous = all[(at + all.length - 1) % all.length] ?? project;
+  const next = all[(at + 1) % all.length] ?? project;
+  // key: each project mounts fresh, so its entrance and reveal waves replay identically from a card, next or previous.
+  return <ProjectPage key={project.slug} project={project} previous={previous} next={next} />;
+}
+
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/**
+ * After an in-app (PUSH) navigation the browser does no scroll or focus of its
+ * own: jump to the hash target (or the top), move focus there for assistive
+ * tech (a mouse-driven programmatic focus draws no ring), and sync the head.
+ * The first load and back/forward (POP) are left to the browser.
+ */
+function useRouteEffects() {
+  const { pathname, hash, key } = useLocation();
+  const type = useNavigationType();
+  useIsomorphicLayoutEffect(() => {
+    if (type !== NavigationType.Push) return;
+    const { title, description } = pageHead(pathname);
+    document.title = title ?? 'Denver Axel Marbida';
+    let meta = document.querySelector('meta[name="description"]');
+    if (description) {
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.setAttribute('name', 'description');
+        document.head.append(meta);
+      }
+      meta.setAttribute('content', description);
+    } else meta?.remove();
+    // A new page starts at the top in place. A hash target is then reached by the glide
+    // below, so every section on the way arms and plays its reveal wave instead of being
+    // classed as a teleport.
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (!hash) document.getElementById('main')?.focus({ preventScroll: true });
+    // Keyed on the navigation entry, so a repeat click on the same link re-scrolls.
+  }, [key]);
+  // Passive effect: runs after the new page's Reveal effects have armed their waves.
+  // 'auto' follows the CSS rule, so it glides unless motion is paused or reduced.
+  useEffect(() => {
+    if (type !== NavigationType.Push || !hash) return;
+    const go = () => {
+      const target = document.getElementById(hash.slice(1));
+      target?.scrollIntoView({ behavior: 'auto' });
+      target?.focus({ preventScroll: true });
+    };
+    if (getComputedStyle(document.documentElement).scrollBehavior !== 'smooth') {
+      go();
+      return;
+    }
+    // The reset jump above is a recorded scroll "teleport" for REVEAL_JUMP_WINDOW_MS; a glide
+    // that starts inside it would have its waves skipped, so wait it out (hero shows meanwhile).
+    const timer = setTimeout(go, REVEAL_JUMP_WINDOW_MS + 60);
+    return () => clearTimeout(timer);
+  }, [key, hash, type]);
 }
 
 function RouteContent() {
   const { pathname } = useLocation();
+  useRouteEffects();
   if (!getStaticPaths().includes(pathname)) return <NotFound />;
   return (
     <Routes>
       <Route path="/" element={<HomePage manifest={manifest} />} />
-      <Route path="/projects/:slug/" element={<ProjectDetailPage />} />
+      <Route path="/projects/:slug/" element={<ProjectRoute />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );

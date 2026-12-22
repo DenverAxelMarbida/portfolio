@@ -6,22 +6,65 @@
   "headline": "Turning PDF Quotations into Structured, Editable Records",
   "headlineKind": "intended-outcome",
   "summary": "A web-based quotation processing and Excel automation system that uses deterministic PDF extraction, rule-based parsing, and human-in-the-loop data validation. It pairs quotation upload and extraction with an Excel session view that produces a generated workbook.",
-  "problem": null,
-  "proposedSolution": null,
+  "problem": {
+    "text": "Quotations arrive as PDFs, so their details have to be turned into structured, editable records before they can be used.",
+    "basis": "proposed",
+    "evidenceIds": []
+  },
+  "proposedSolution": {
+    "text": "A web-based system that uses deterministic PDF extraction, rule-based parsing and human-in-the-loop validation, then pairs quotation upload and extraction with an Excel session view that produces a generated workbook.",
+    "basis": "proposed",
+    "evidenceIds": []
+  },
   "intendedOutcomes": [],
   "verifiedOutcomes": [],
   "contributions": [],
-  "technologies": [],
+  "technologies": [
+    {
+      "name": "React",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Vite",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "TypeScript",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Python",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "FastAPI",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "pdfplumber",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "openpyxl",
+      "evidenceIds": ["owner-brief"]
+    }
+  ],
   "projectStatus": "unknown",
   "statusEvidenceIds": [],
   "repositories": [],
-  "liveDemos": [],
+  "liveDemos": [
+    {
+      "label": "Visit the website",
+      "url": "https://quotation-web-jdchp.vercel.app/",
+      "evidenceIds": ["owner-brief"]
+    }
+  ],
   "apkDownloads": [],
   "screenshots": [
     {
       "assetPath": "projects/erp-quotation-migrator/2.png",
       "alt": "Quotation details with line items",
-      "caption": null,
+      "caption": "Quotation details with line items.",
       "width": 1600,
       "height": 825,
       "evidenceIds": ["owner-brief"]
@@ -29,7 +72,7 @@
     {
       "assetPath": "projects/erp-quotation-migrator/1.png",
       "alt": "Quotation PDF upload screen",
-      "caption": null,
+      "caption": "Quotation PDF upload screen.",
       "width": 1919,
       "height": 991,
       "evidenceIds": ["owner-brief"]
@@ -37,7 +80,7 @@
     {
       "assetPath": "projects/erp-quotation-migrator/3.png",
       "alt": "Session quotations for Excel",
-      "caption": null,
+      "caption": "Session quotations for Excel.",
       "width": 1600,
       "height": 827,
       "evidenceIds": ["owner-brief"]
@@ -45,13 +88,44 @@
     {
       "assetPath": "projects/erp-quotation-migrator/4.png",
       "alt": "Generated Excel workbook",
-      "caption": null,
+      "caption": "Generated Excel workbook.",
       "width": 1600,
       "height": 900,
       "evidenceIds": ["owner-brief"]
     }
   ],
   "architecture": null,
+  "category": "Business automation tool",
+  "year": 2026,
+  "role": "Lead Full-Stack Developer and Project Manager",
+  "platforms": ["Web app"],
+  "cardOutcome": "Turns uploaded PDF quotations into validated records and a generated Excel workbook.",
+  "features": [
+    {
+      "title": "Upload a quotation PDF",
+      "body": "Quotations are uploaded as PDFs for extraction.",
+      "screenshot": "projects/erp-quotation-migrator/1.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Check the details",
+      "body": "Extracted details and line items are shown for a person to validate and edit.",
+      "screenshot": "projects/erp-quotation-migrator/2.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Excel session view",
+      "body": "Validated quotations collect in a session view for Excel.",
+      "screenshot": "projects/erp-quotation-migrator/3.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Generated workbook",
+      "body": "The session produces a generated Excel workbook.",
+      "screenshot": "projects/erp-quotation-migrator/4.png",
+      "evidenceIds": ["owner-brief"]
+    }
+  ],
   "featured": true,
   "displayOrder": 3,
   "publication": {
@@ -67,5 +141,5 @@
       "checkedAt": null
     }
   ],
-  "authorNotes": null
+  "authorNotes": "DRAFT — owner to verify the problem, proposedSolution, cardOutcome and features copy. Owner-provided facts (2026-12-15): year, role, live URLs, APKs; technologies scanned from the owner's project folders."
 }

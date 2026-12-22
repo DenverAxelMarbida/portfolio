@@ -47,7 +47,9 @@ export function createCardGeometry(width: number, height: number): THREE.Extrude
       material = next;
     }
     for (let j = i; j < i + 3; j++) {
-      uv.setXY(j, positions.getX(j) / width + 0.5, positions.getY(j) / height + 0.5);
+      // The reverse is seen from behind, so its u runs the other way.
+      const x = positions.getX(j) / width;
+      uv.setXY(j, next === 5 ? 0.5 - x : x + 0.5, positions.getY(j) / height + 0.5);
     }
   }
   geometry.addGroup(start, positions.count - start, material);

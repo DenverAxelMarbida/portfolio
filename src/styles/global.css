@@ -16,6 +16,44 @@
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
+/* Project-card edge shimmer (Refinement F T1c). A glint travels the card's
+   rounded border once per loop (offset-path), so only a tiny element
+   repaints per frame instead of a masked full-card gradient. */
+@keyframes glass-edge-travel {
+  from {
+    offset-distance: 0%;
+  }
+
+  to {
+    offset-distance: 100%;
+  }
+}
+
+/* Diagonal light sweep (Refinement F T1d): a soft skewed band crosses the
+   card from one side to the other, then rests for most of the loop.
+   transform + opacity only (compositor-friendly). */
+@keyframes glass-sweep {
+  0%,
+  55% {
+    opacity: 0;
+    transform: translateX(0) skewX(-20deg);
+  }
+
+  60% {
+    opacity: 1;
+  }
+
+  76% {
+    opacity: 1;
+  }
+
+  82%,
+  100% {
+    opacity: 0;
+    transform: translateX(420%) skewX(-20deg);
+  }
+}
+
 @keyframes startup-indicator-failsafe {
   to {
     opacity: 0;
@@ -37,9 +75,18 @@
     /* Refinement D1 — glass surfaces: a charcoal tint (0.78 keeps header
        text ≥ 6:1 even over bright content scrolling underneath), a faint
        light edge, and the top hairline highlight. */
-    --glass-surface: rgba(29, 32, 37, 0.78);
-    --glass-border: rgba(244, 244, 244, 0.08);
-    --glass-highlight: rgba(244, 244, 244, 0.14);
+    --glass-surface: rgba(20, 22, 30, 0.55);
+    /* Refinement F T1b — full glassmorphism: the tint is lower so the glow
+       behind shows through. The header keeps a denser tint because bright
+       screenshots scroll under it (0.66 holds near-white nav text ≥ 5:1 even
+       over pure white). */
+    --glass-surface-header: rgba(20, 22, 30, 0.66);
+    --glass-border: rgba(244, 244, 244, 0.12);
+    --glass-highlight: rgba(244, 244, 244, 0.22);
+    --glass-sheen: rgba(255, 255, 255, 0.1);
+    /* Panel frost depth for .glass: shallower than the header's 12px because
+       the larger panels must hold the constellation cadence gate. */
+    --glass-panel-blur: 8px;
     /* Fallback strap length and the shell-local gap above the card; on wide
        layouts the strap length is measured at runtime instead. */
     /* CP7 T4: owner correction — the resting strap is slightly shorter so
@@ -88,6 +135,10 @@
     margin: 0;
     background-color: var(--color-background);
   }
+
+  /* Refinement F T1c: the page background is the original grey atmosphere
+     again (.page-starfield's radial). The coloured glow tried in T1b was
+     rejected at the owner gate and is gone. */
 
   .site-header,
   .site-main,
@@ -327,11 +378,27 @@
     border-radius: var(--radius-control);
     color: var(--color-foreground);
     text-decoration: none;
-    transition: color 200ms ease-out;
+    /* The grey pill fades in on landing in a section and out on leaving it
+       (resting values below are transparent so there is something to tween). */
+    background-color: rgba(244, 244, 244, 0);
+    box-shadow: inset 0 0 0 1px rgba(244, 244, 244, 0);
+    transition:
+      color 200ms ease-out,
+      background-color 350ms ease,
+      box-shadow 350ms ease;
   }
 
   .nav-list a:hover {
     color: #ffffff;
+  }
+
+  /* Refinement F T2 — scrollspy: the link of the section in view (and the
+     focused link) sits on a soft grey pill, in the monochrome theme. */
+  .nav-list a[aria-current='location'],
+  .nav-list a:focus-visible {
+    background-color: rgba(244, 244, 244, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(244, 244, 244, 0.16);
+    color: var(--color-foreground);
   }
 
   /* Center-out underline: two half-bars growing from the link's middle.
@@ -377,18 +444,21 @@
   /* Hover: `min-width` counters the fixed `-12px` margin during intrinsic
      sizing (percentage margins collapse to 0 there), so the link keeps its
      rest width while each bar grows to exactly half the border box. */
+  /* The rule is deliberately shorter than the link: each half stops 25% of the
+     content width short of its end. The margins still cancel the width exactly
+     (25% - 12px + 25% + 12px - 50% = 0), so the label never shifts. */
   .nav-list a:hover::before {
-    width: calc(50% + 12px);
+    width: calc(25% + 12px);
     min-width: 12px;
-    margin-left: -12px;
+    margin-left: calc(25% - 12px);
     margin-right: -50%;
   }
 
   .nav-list a:hover::after {
-    width: calc(50% + 12px);
+    width: calc(25% + 12px);
     min-width: 12px;
     margin-left: -50%;
-    margin-right: -12px;
+    margin-right: calc(25% - 12px);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -408,6 +478,33 @@
   @media (max-width: 767px) {
     .nav-list[data-open='false'] {
       display: none;
+    }
+
+    /* Refinement F T1b — the open mobile menu is a glass sheet: a light tint,
+       the card radius, the inset highlight and the diagonal sheen. It sits
+       inside the already-frosted header (a nested backdrop-filter would
+       only see the header's own backdrop root, i.e. nothing), so the tint
+       and sheen alone read as a second pane of glass. isolation keeps the
+       sheen's negative z-index inside the sheet. */
+    .nav-list {
+      position: relative;
+      isolation: isolate;
+      margin-top: 8px;
+      padding: 8px;
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-card);
+      background-color: rgba(255, 255, 255, 0.05);
+      box-shadow: inset 0 1px 0 var(--glass-highlight);
+    }
+
+    .nav-list::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      border-radius: inherit;
+      background: linear-gradient(135deg, var(--glass-sheen), transparent 34%);
     }
 
     /* Animated disclosure (only once `data-nav-animated` exists, set after
@@ -693,6 +790,12 @@
     overflow: hidden;
     color: #9aa3ad;
     pointer-events: none;
+    /* Soft edges: the figure fades out at the box boundary instead of being
+       sliced by it, so the box itself is never visible. */
+    mask-image:
+      linear-gradient(to bottom, transparent, #000 4%, #000 86%, transparent),
+      linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+    mask-composite: intersect;
   }
 
   .hero-motif svg {
@@ -762,6 +865,18 @@
     border-color: var(--color-border-control);
     background-color: transparent;
     color: var(--color-foreground);
+  }
+
+  /* Refinement F T2 — the hero GitHub link is a tertiary icon-only control
+     (its name comes from aria-label); 48px square keeps the tap target. */
+  .button-icon {
+    width: 48px;
+    padding-inline: 0;
+  }
+
+  .button-icon svg {
+    width: 20px;
+    height: 20px;
   }
 
   /* Refinement E — accent slide + zoom: a monochrome fill rides a ::before
@@ -912,17 +1027,44 @@
     will-change: transform;
   }
 
+  /* The punched slot the split ring passes through. */
   .profile-card-clip {
     position: absolute;
-    top: -12px;
+    top: 3px;
     left: 50%;
-    width: 14px;
-    height: 24px;
-    border: 2px solid var(--color-border-control);
-    border-radius: 5px;
-    background-color: var(--color-card);
-    box-shadow: inset 0 0 0 2px rgb(0 0 0 / 25%);
+    width: 36px;
+    height: 7px;
+    border: 1px solid var(--color-border-control);
+    border-radius: 999px;
+    background-color: #080808;
     transform: translateX(-50%);
+  }
+
+  /* Full size but invisible until keyboard focus reaches it. */
+  .profile-card-flip {
+    position: absolute;
+    bottom: -8px;
+    left: 50%;
+    z-index: 2;
+    transform: translate(-50%, 100%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .profile-card-flip:focus-visible {
+    opacity: 1;
+  }
+
+  .profile-card-wordmark {
+    position: absolute;
+    top: 20px;
+    left: 22px;
+    margin: 0;
+    color: var(--color-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    pointer-events: none;
   }
 
   .profile-card-shell[data-profile-drag='dragging'] .profile-card {
@@ -1067,9 +1209,10 @@
     scroll-margin-top: calc(var(--header-chrome) + 16px);
   }
 
-  .page-section:focus-visible {
-    border-radius: 4px;
-    outline-offset: 8px;
+  /* Sections are non-interactive jump targets: focus moves for assistive tech
+     but draws no ring. */
+  .page-section:focus {
+    outline: none;
   }
 
   .projects-grid {
@@ -1140,44 +1283,17 @@
     transition: none;
   }
 
-  /* Per-line headline underline: each wrapped line fragment owns its own
-     background box (box-decoration-break: clone) and grows a 2px bar from
-     ITS center (0% → 100%, 240ms ease-out) on hover and keyboard focus —
-     replacing both the text-decoration underline and the old abspos half-bars.
-     `display: inline` is the owner-approved enabler (2026-12-06): inline-flex
-     is an atomic box that never fragments, so the clone technique is inert on
-     it. The 8px top padding restores the 44px tap target that leaving
-     inline-flex costs; the 4px bottom padding keeps the accepted bar offset.
-     Inline vertical padding never changes line boxes, so card layout is
-     untouched. */
-  .project-card h3 a {
-    display: inline;
+  .project-card h3 {
     color: var(--color-foreground);
-    text-decoration: none;
-    padding: 8px 0 4px;
-    background-image: linear-gradient(currentColor, currentColor);
-    background-repeat: no-repeat;
-    background-position: 50% 100%;
-    background-size: 0% 2px;
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
-    transition: background-size 240ms ease-out;
   }
 
-  .project-card h3 a:hover,
-  .project-card h3 a:focus-visible {
-    background-size: 100% 2px;
-  }
-
-  /* The bar keeps the snap feedback but never animates over time. */
-  @media (prefers-reduced-motion: reduce) {
-    .project-card h3 a {
-      transition: none;
-    }
-  }
-
-  html[data-motion-policy='paused'] .project-card h3 a {
-    transition: none;
+  .project-card-eyebrow {
+    margin: 0;
+    color: var(--color-muted);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 
   .project-card-name {
@@ -1191,10 +1307,179 @@
     color: var(--color-muted);
   }
 
-  .project-card-status {
-    margin: 8px 0 0;
+  /* Refinement F T3 — media-first card: a static 16:9 cover first, then the
+     body. Only the "View Details" button is a link; the cover scales 3% on
+     fine-pointer hover. */
+  .project-card-cover {
+    margin: 0 0 8px;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 8px;
+    background-color: var(--color-background);
+  }
+
+  .project-card-cover img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 200ms ease-out;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .project-card:hover .project-card-cover img {
+      transform: scale(1.03);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .project-card:hover .project-card-cover img {
+      transform: none;
+    }
+
+    .project-card-cover img {
+      transition: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .project-card:hover .project-card-cover img {
+    transform: none;
+  }
+
+  html[data-motion-policy='paused'] .project-card-cover img {
+    transition: none;
+  }
+
+  .project-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+  }
+
+  .project-card-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .project-card-chips li {
+    padding: 2px 10px;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 999px;
+    color: var(--color-muted);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+
+  /* The "View Details" button: the card's only link. Same look as the hero
+     secondary button; it fills white (the primary button) on its own hover or
+     focus, with an arrow that nudges right. */
+  .project-card-cta {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 8px;
+    margin-top: auto;
+    padding: 8px 16px;
+    border: 1px solid var(--color-border-control);
+    border-radius: var(--radius-control);
     color: var(--color-foreground);
     font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition:
+      background-color 200ms ease-out,
+      color 200ms ease-out;
+  }
+
+  .project-card-cta-arrow {
+    display: inline-block;
+    transition: transform 200ms ease-out;
+  }
+
+  .project-card-cta-arrow svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+
+  .project-card-cta:focus-visible {
+    border-color: var(--color-foreground);
+    background-color: var(--color-foreground);
+    color: var(--color-on-primary);
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 3px;
+  }
+
+  .project-card-cta:focus-visible .project-card-cta-arrow {
+    transform: translateX(4px);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .project-card-cta:hover {
+      border-color: var(--color-foreground);
+      background-color: var(--color-foreground);
+      color: var(--color-on-primary);
+    }
+
+    .project-card-cta:hover .project-card-cta-arrow {
+      transform: translateX(4px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .project-card-cta,
+    .project-card-cta-arrow {
+      transition: none;
+    }
+
+    .project-card-cta:hover .project-card-cta-arrow,
+    .project-card-cta:focus-visible .project-card-cta-arrow {
+      transform: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .project-card-cta,
+  html[data-motion-policy='paused'] .project-card-cta-arrow {
+    transition: none;
+  }
+
+  html[data-motion-policy='paused'] .project-card-cta:hover .project-card-cta-arrow,
+  html[data-motion-policy='paused'] .project-card-cta:focus-visible .project-card-cta-arrow {
+    transform: none;
+  }
+
+  /* Bento: from 1024px a three-column grid where the first card spans two
+     columns and sits beside the second (row 1 keeps two cards, so the
+     owner-approved row reveal cascade is unchanged), and a last card that
+     would otherwise sit alone spans two columns beside the third. Spanning
+     cards lay out cover | text. */
+  @media (min-width: 1024px) {
+    .projects-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .projects-grid > :first-child,
+    .projects-grid > :last-child:nth-child(even) {
+      grid-column: span 2;
+    }
+
+    .projects-grid > :first-child .project-card,
+    .projects-grid > :last-child:nth-child(even) .project-card {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      gap: 32px;
+      align-items: center;
+    }
+
+    .projects-grid > :first-child .project-card-cover,
+    .projects-grid > :last-child:nth-child(even) .project-card-cover {
+      margin: 0;
+    }
   }
 
   .project-media {
@@ -1214,8 +1499,9 @@
   }
 
   /* Carousel chrome, present only after the deferred runtime upgrades the
-     markup: the figure clips the track and owns one stable aspect ratio, so
-     slides letterbox with contain — no crop, no between-slide layout shift. */
+     markup: the figure clips the track and owns one stable aspect ratio (the
+     narrowest slide's), and slides fill it with cover — no black bars, no
+     between-slide layout shift. */
   .project-media[data-carousel-count] .project-media-figure {
     overflow: hidden;
     border-radius: var(--radius-control);
@@ -1251,7 +1537,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-control);
   }
@@ -1292,6 +1578,7 @@
   /* Visible caption: only the active screenshot's description, mirroring the
      controller's position changes. Centered to sit under the media box. */
   .project-media-caption {
+    max-width: none;
     margin: 8px 0 0;
     color: var(--color-muted);
     text-align: center;
@@ -1341,8 +1628,14 @@
     margin-top: 16px;
   }
 
-  .stack-label {
+  .stack-groups {
+    display: grid;
+    gap: 20px;
     margin-top: 24px;
+  }
+
+  .stack-label {
+    margin: 0;
     color: var(--color-foreground);
     font-size: 0.875rem;
   }
@@ -1351,20 +1644,25 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 12px;
+    margin-top: 10px;
   }
 
   .stack-list li {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    padding: 8px;
+    gap: 8px;
+    padding: 6px 12px 6px 8px;
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    background-color: var(--glass-surface);
+    color: var(--color-muted);
+    font-size: 0.875rem;
   }
 
   .stack-icon {
     display: inline-flex;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
   }
 
   .stack-icon svg {
@@ -1388,8 +1686,12 @@
      size, the ol keeps its grid rhythm. */
   .workflow-list .approach-step {
     counter-increment: workflow;
-    padding-top: 16px;
-    border-top: 1px solid var(--color-border-subtle);
+    height: 100%;
+    padding: 20px;
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-card);
+    background-color: var(--glass-surface);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
   }
 
   .workflow-list .approach-step::before {
@@ -1431,31 +1733,227 @@
 
     .workflow-list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 32px;
+      gap: 24px;
     }
   }
 
+  @media (min-width: 1024px) {
+    .workflow-list {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  /* Case-study page (Refinement F T5). Prose keeps a readable measure; the
+     media and feature rows use the full width. */
   .project-detail {
+    display: grid;
+    gap: 40px;
+    max-width: 68rem;
+  }
+
+  .project-detail > header,
+  .project-detail > section {
+    display: grid;
+    gap: 16px;
+  }
+
+  .project-detail > header {
     max-width: 75ch;
   }
 
-  .project-detail header {
-    margin-bottom: 32px;
+  .project-detail p {
+    margin: 0;
   }
 
-  .project-detail section {
-    margin-top: 32px;
+  .project-back {
+    justify-self: start;
   }
 
-  .project-detail ul {
-    margin-bottom: 16px;
-    padding-left: 20px;
-    list-style: disc;
+  /* Page-load entrance: each header item rises 90ms after the last, reusing the
+     reveal keyframes. Off under reduced motion and the pause policy, like the
+     scroll reveals. */
+  .page-enter {
+    animation: section-reveal-rise 650ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+    animation-delay: calc(var(--i, 0) * 90ms);
   }
 
-  .project-detail li {
-    margin-bottom: 8px;
+  @media (prefers-reduced-motion: reduce) {
+    .page-enter {
+      animation: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .page-enter {
+    animation: none;
+  }
+
+  .project-eyebrow {
     color: var(--color-muted);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .project-name,
+  .project-lede {
+    color: var(--color-muted);
+  }
+
+  .project-meta {
+    display: grid;
+    gap: 12px;
+    margin: 8px 0 0;
+  }
+
+  .project-meta dt {
+    color: var(--color-muted);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .project-meta dd {
+    margin: 2px 0 0;
+  }
+
+  .project-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .project-detail .project-media {
+    margin-top: 0;
+  }
+
+  .project-brief {
+    display: grid;
+    gap: 32px;
+  }
+
+  .project-brief section {
+    display: grid;
+    gap: 12px;
+  }
+
+  .project-brief p,
+  .project-features p {
+    color: var(--color-muted);
+  }
+
+  .project-features {
+    display: grid;
+    gap: 32px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .project-features li {
+    margin: 0;
+  }
+
+  .project-feature {
+    display: grid;
+    gap: 16px;
+  }
+
+  .project-features img {
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-control);
+  }
+
+  .project-features h3 {
+    margin-bottom: 8px;
+  }
+
+  .project-tech {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .project-tech li {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 16px 8px 12px;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-control);
+    background-color: rgb(255 255 255 / 0.03);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    text-align: center;
+  }
+
+  .project-tech img,
+  .project-tech-mono {
+    width: 36px;
+    height: 36px;
+  }
+
+  .project-tech-mono {
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background-color: var(--color-border-subtle);
+    color: var(--color-muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .project-pager {
+    display: grid;
+    gap: 12px;
+    padding-top: 24px;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .project-pager .button {
+    text-align: center;
+  }
+
+  @media (min-width: 768px) {
+    .project-brief {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 48px;
+    }
+
+    .project-feature {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      align-items: center;
+      gap: 32px;
+    }
+
+    .project-features li:nth-child(even) img {
+      order: 2;
+    }
+
+    .project-features li:nth-child(even) .project-feature {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    }
+
+    .project-pager {
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+    }
+
+    .project-pager .button:first-child {
+      justify-self: start;
+    }
+
+    .project-pager .button:last-child {
+      justify-self: end;
+    }
   }
 
   .site-footer {
@@ -1633,6 +2131,32 @@
     cursor: not-allowed;
   }
 
+  .contact-layout {
+    display: grid;
+    gap: 32px;
+  }
+
+  .contact-glass {
+    padding: 24px;
+  }
+
+  .contact-glass .contact-form {
+    max-width: none;
+    margin-top: 0;
+  }
+
+  @media (min-width: 1024px) {
+    .contact-layout {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: 48px;
+      align-items: start;
+    }
+
+    .contact-glass {
+      padding: 32px;
+    }
+  }
+
   .contact-secondary {
     display: flex;
     flex-wrap: wrap;
@@ -1754,7 +2278,7 @@
   }
 
   .motion-caption {
-    color: var(--color-foreground);
+    color: var(--color-muted);
     font-size: 0.875rem;
     font-weight: 600;
   }
@@ -1763,8 +2287,37 @@
     scroll-margin-top: calc(var(--header-chrome) + 16px);
   }
 
-  /* Refinement D1 — glass surfaces. One grouped rule: a charcoal tint at
-     0.78 alpha (header text stays ≥ 6:1 over bright content), the hairline
+  /* Refinement F T1 — reusable glass panel for the new surfaces (case-study
+     frame, contact panel, chips). Same tint, hairline and radius as the
+     project cards, with the frost on a ::before carrier so a reveal
+     animation on the panel itself never shares an element with a
+     backdrop-filter (see the project-card note below). Do not put the
+     class on an element that also animates filter or backdrop-filter. */
+  .glass {
+    position: relative;
+    isolation: isolate;
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-card);
+    background-color: var(--glass-surface);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 0 0 1px var(--glass-border);
+  }
+
+  .glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    -webkit-backdrop-filter: blur(var(--glass-panel-blur));
+    backdrop-filter: blur(var(--glass-panel-blur));
+  }
+
+  /* Refinement D1 — glass surfaces. One grouped rule: a charcoal tint (F T1b
+     lowered it to 0.55; the header overrides it to 0.66 below so its text
+     stays ≥ 5:1 over bright content), the hairline
      top highlight and edge ring as inset shadows (zero layout delta — the
      existing 1px borders are kept). The backdrop blur+saturate is declared
      per-surface below so each size can carry the depth it can afford
@@ -1781,13 +2334,15 @@
   }
 
   /* The header keeps the full frost with the saturate pass (small
-     surface — it alone passed the constellation cadence gate); project
-     cards carry the shallow blur(2px) on their carrier below. The frost
-     stays on at all times (no scroll suspension); the approach panels
-     are plain and frost nothing. */
+     surface — it alone passed the constellation cadence gate; F T1b deepens
+     it to blur(16px) saturate(1.5) and the denser header tint); project
+     cards, the footer and .glass carry the shallower panel blur on their
+     carrier. The frost stays on at all times (no scroll suspension); the
+     approach panels are plain and frost nothing. */
   .site-header {
-    -webkit-backdrop-filter: blur(12px) saturate(1.4);
-    backdrop-filter: blur(12px) saturate(1.4);
+    background-color: var(--glass-surface-header);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
   }
 
   /* Cards are themselves reveal-items: their contract blur()
@@ -1812,8 +2367,222 @@
     z-index: -1;
     pointer-events: none;
     border-radius: inherit;
-    -webkit-backdrop-filter: blur(2px);
-    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(var(--glass-panel-blur));
+    backdrop-filter: blur(var(--glass-panel-blur));
+  }
+
+  /* Refinement F T1d — a dim base border; the gradient ring in .glass-edge
+     draws over it. Still 1px, so no layout shift. */
+  .project-card {
+    border-color: rgba(226, 228, 234, 0.1);
+  }
+
+  /* Refinement F T1b — the footer is a full-bleed glass bar that matches the
+     header: the same tint, a top hairline highlight only (an all-round ring
+     would draw vertical lines at the window edges), and the frost on a
+     ::before carrier because the footer's reveal items animate filter inside
+     it. */
+  .site-footer {
+    border-top-color: var(--glass-border);
+    background-color: var(--glass-surface);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+  }
+
+  .site-footer::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(var(--glass-panel-blur));
+    backdrop-filter: blur(var(--glass-panel-blur));
+  }
+
+  /* Refinement F T1b/T1c — reflection. Every glass surface gets a fixed
+     diagonal sheen (a pane of glass catching light, top-left third). There is
+     deliberately no cursor-following glare: the owner found the white hover
+     glow distracting (T1c). z-index -1 inside each surface's stacking context
+     paints above its tint and frost but under its content, so the reflection
+     never costs text contrast. */
+  .site-header::after,
+  .site-footer::after,
+  .project-card::after,
+  .glass::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background: linear-gradient(135deg, var(--glass-sheen), transparent 34%);
+  }
+
+  /* Refinement F T1d — animated neon edge lighting for the project cards
+     (owner spec). A dim 1px gradient ring (soft white, muted cyan, faint
+     blue, a touch of warm orange) sits exactly over the card border; three
+     small bright highlights travel the perimeter (offset-path, so only tiny
+     elements repaint); a restrained outer glow surrounds the card; and a
+     very faint diagonal sweep crosses the card now and then. The wrapper is
+     a decoration layer (aria-hidden, no pointer events). Hover/focus raises
+     ring brightness and glow slightly, with a smooth transition and no size
+     change. */
+  .glass-edge {
+    position: absolute;
+    inset: -1px;
+    z-index: 1;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow:
+      0 0 14px rgba(244, 244, 244, 0.08),
+      0 0 30px rgba(200, 204, 212, 0.06),
+      0 0 22px rgba(255, 205, 160, 0.04);
+    transition: box-shadow 300ms ease-out;
+  }
+
+  /* The static gradient ring: a 1px band cut out of a conic gradient with a
+     mask (painted once, never animated). */
+  .glass-edge::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: conic-gradient(
+      from 210deg,
+      rgba(255, 255, 255, 0.62),
+      rgba(220, 224, 232, 0.45),
+      rgba(170, 176, 186, 0.35),
+      rgba(255, 205, 160, 0.4),
+      rgba(255, 255, 255, 0.62)
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    opacity: 0.55;
+    transition: opacity 300ms ease-out;
+  }
+
+  .project-card:focus-within .glass-edge,
+  .project-card:hover .glass-edge {
+    box-shadow:
+      0 0 16px rgba(244, 244, 244, 0.14),
+      0 0 34px rgba(200, 204, 212, 0.1),
+      0 0 24px rgba(255, 205, 160, 0.07);
+  }
+
+  .project-card:focus-within .glass-edge::before,
+  .project-card:hover .glass-edge::before {
+    opacity: 0.9;
+  }
+
+  /* The travelling highlights: short bright ticks aligned with the edge they
+     are on (offset-rotate: auto); each carries its own tinted glow so the
+     light is strongest right where the highlight is. */
+  .glass-glint {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 22px;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, transparent, #ffffff 50%, transparent);
+    box-shadow: 0 0 9px 2px rgba(235, 238, 244, 0.55);
+    offset-path: inset(0 round var(--radius-card));
+    offset-rotate: auto;
+    animation: glass-edge-travel 12s linear infinite;
+  }
+
+  .glass-glint:nth-child(1) {
+    animation-duration: 9s;
+    animation-delay: calc(-2s + var(--card-offset, 0s));
+  }
+
+  .glass-glint:nth-child(2) {
+    box-shadow: 0 0 9px 2px rgba(200, 204, 212, 0.5);
+    animation-duration: 13s;
+    animation-delay: calc(-7s + var(--card-offset, 0s));
+  }
+
+  .glass-glint:nth-child(3) {
+    box-shadow: 0 0 9px 2px rgba(255, 190, 140, 0.5);
+    animation-duration: 17s;
+    animation-delay: calc(-11s + var(--card-offset, 0s));
+  }
+
+  /* The diagonal sweep lives in its own clip (inside the ring) so the glow
+     outside the card is never cut. Opacity stays low: it must not touch the
+     legibility of the image, title, description or links. */
+  .glass-sweep-clip {
+    position: absolute;
+    inset: 1px;
+    overflow: hidden;
+    border-radius: calc(var(--radius-card) - 1px);
+  }
+
+  .glass-sweep {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -30%;
+    width: 30%;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(235, 236, 240, 0.07) 45%,
+      rgba(255, 255, 255, 0.1) 55%,
+      transparent
+    );
+    opacity: 0;
+    will-change: transform, opacity;
+    animation: glass-sweep 11s linear infinite;
+    animation-delay: var(--card-offset, 0s);
+  }
+
+  /* Per-card stagger so the grid never moves in unison. */
+  .projects-grid > :nth-child(2) .glass-edge {
+    --card-offset: -3s;
+  }
+
+  .projects-grid > :nth-child(3) .glass-edge {
+    --card-offset: -6s;
+  }
+
+  .projects-grid > :nth-child(4) .glass-edge {
+    --card-offset: -9s;
+  }
+
+  /* No offset-path support: the highlights are hidden (the ring, glow and
+     sweep remain). */
+  @supports not (offset-path: inset(0)) {
+    .glass-glint {
+      display: none;
+    }
+  }
+
+  /* Reduced motion and the shared pause policy remove all motion (highlights
+     and sweep); the dim gradient ring and the resting glow stay as the
+     static edge. */
+  @media (prefers-reduced-motion: reduce) {
+    .glass-edge,
+    .glass-edge::before {
+      transition: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .glass-glint,
+    .glass-sweep-clip {
+      display: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .glass-glint,
+  html[data-motion-policy='paused'] .glass-sweep-clip {
+    display: none;
   }
 
   /* Refinement D-fix — the two large approach blocks take the generous
@@ -1831,8 +2600,29 @@
      translucent tint. The plain approach panels are untouched here. */
   @supports not ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
     .site-header,
-    .project-card {
+    .site-footer,
+    .project-card,
+    .glass {
       background-color: var(--color-card);
+    }
+  }
+
+  /* Refinement F T1 — people who ask the OS for less transparency get the
+     opaque card surface everywhere, with no frost at all. */
+  @media (prefers-reduced-transparency: reduce) {
+    .site-header,
+    .site-footer,
+    .project-card,
+    .glass {
+      background-color: var(--color-card);
+    }
+
+    .site-header,
+    .site-footer::before,
+    .project-card::before,
+    .glass::before {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
     }
   }
 

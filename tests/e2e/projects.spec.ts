@@ -137,9 +137,11 @@ for (const [slug, headline, displayName, firstMedia] of projects) {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(headline);
     expect(original).not.toBeNull();
     expect((await page.reload())?.status()).toBe(200);
-    await expect(
-      page.getByText('Preliminary preview · Evidence pending', { exact: true }),
-    ).toBeVisible();
+    // Owner rework (F T4): no evidence badge, status line, claim prefixes or
+    // sources list on the detail page.
+    for (const text of ['Preliminary preview', 'Project status', 'Intent:', 'Sources']) {
+      await expect(page.getByText(text)).toHaveCount(0);
+    }
     // Real approved media: hydration upgrades the one prerendered screenshot
     // into the full slide track with its exact declared dimensions; manual
     // drag, dot and keyboard operation are covered by the dedicated carousel
@@ -164,7 +166,12 @@ for (const [slug, headline, displayName, firstMedia] of projects) {
         timeout: 5_000,
       })
       .toBe(firstMedia.width);
-    await expect(page.getByRole('main').getByRole('link')).toHaveCount(1);
+    // The back link, the try-it buttons this project carries (live site
+    // and/or APK) and the pager (previous, contact, next).
+    const tryIt =
+      (['saklolo161', 'bistrobuddies-app'].includes(slug) ? 1 : 0) +
+      (['bistrobuddies-promo', 'erp-quotation-migrator'].includes(slug) ? 1 : 0);
+    await expect(page.getByRole('main').getByRole('link')).toHaveCount(1 + tryIt + 3);
     await page.getByRole('link', { name: 'Back to projects' }).click();
     await expect(page).toHaveURL('/#projects');
     expect(errors).toEqual([]);
@@ -188,7 +195,7 @@ for (const [slug, headline, displayName, firstMedia] of projects) {
       await expect(page.locator('.project-media [data-carousel-track]')).toHaveCount(0);
       await expect(page.locator('.project-media [aria-live]')).toHaveCount(0);
       await page.getByRole('link', { name: 'Back to projects' }).click();
-      await expect(page.getByRole('heading', { name: 'Project previews' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Projects I built' })).toBeVisible();
     } finally {
       await context.close();
     }
@@ -212,9 +219,9 @@ test('project media fits a 375px viewport without cropping or horizontal scroll'
       timeout: 5_000,
     })
     .toBe(1920);
-  // Contained slides letterbox inside the stable viewport: nothing crops and
-  // nothing pushes the page wider than the phone viewport.
-  expect(await image.evaluate((element) => getComputedStyle(element).objectFit)).toBe('contain');
+  // Slides fill the stable viewport (no black bars) and nothing pushes the
+  // page wider than the phone viewport.
+  expect(await image.evaluate((element) => getComputedStyle(element).objectFit)).toBe('cover');
   const figureBox = await page.locator('.project-media-figure').boundingBox();
   expect(figureBox).not.toBeNull();
   expect(figureBox?.width ?? 0).toBeLessThanOrEqual(375);
@@ -331,7 +338,7 @@ test.describe('isolated publication fixtures', () => {
     // screenshot into a full slide track.
     await expect(media).toHaveAttribute('data-carousel-active', '0');
     await expect(media).toHaveAttribute('data-carousel-count', '2');
-    await expect(media).toHaveAttribute('data-carousel-fit', 'contain');
+    await expect(media).toHaveAttribute('data-carousel-fit', 'cover');
     const track = media.locator('[data-carousel-track]');
     await expect(track).toHaveCount(1);
     // Two real slides plus the seamless wrap clones of slide 1 (end) and
@@ -353,7 +360,7 @@ test.describe('isolated publication fixtures', () => {
     // Dots exist only with a live runtime: one per slide, addressable.
     await expect(media.locator('[data-carousel-dot]')).toHaveCount(2);
     // Navigating via the dev-only hook never moves the media box: the figure
-    // keeps one stable aspect ratio and every slide letterboxes with contain.
+    // keeps one stable aspect ratio and every slide fills it with cover.
     const figure = media.locator('.project-media-figure');
     const boxBefore = await figure.boundingBox();
     // The shell hydration gate above does not cover the deferred runtime:
@@ -374,18 +381,18 @@ test.describe('isolated publication fixtures', () => {
     expect(boxBefore).not.toBeNull();
     expect(boxAfter).toEqual(boxBefore);
     const box = boxAfter as { width: number; height: number };
-    // Box ratio equals the widest declared slide ratio (1920/1080), so no
-    // slide is ever cropped: contain letterboxes inside the stable viewport.
+    // Box ratio equals the narrowest declared slide ratio (1920/1080), so
+    // cover fills the stable viewport without black bars.
     expect(Math.abs(box.width / box.height - 1920 / 1080)).toBeLessThan(0.02);
     expect(await figure.evaluate((element) => getComputedStyle(element).aspectRatio)).not.toBe(
       'auto',
     );
-    expect(
-      await media
-        .locator('img')
-        .first()
-        .evaluate((element) => getComputedStyle(element).objectFit),
-    ).toBe('contain');
+    // The landscape slide fills the box (cover); the portrait fixture slide
+    // keeps contain so it is never cropped to a sliver.
+    const fits = await media
+      .locator('.project-media-slide:not([data-carousel-clone]) img')
+      .evaluateAll((images) => images.map((image) => getComputedStyle(image).objectFit));
+    expect(fits).toEqual(['cover', 'contain']);
   });
 
   test('manual navigation: addressable dots, keyboard wrapping, and slide announcements', async ({
@@ -1052,5 +1059,328 @@ test.describe('isolated publication fixtures', () => {
     await expect
       .poll(() => media.evaluate((element) => element.hasAttribute('data-carousel-count')))
       .toBe(false);
+  });
+});
+
+// Owner rework of Task 4 (2026-12-15): the detail page shows the owner's facts
+// and links, and none of the evidence-style clutter.
+test('detail pages show year, role, technologies and try-it links, and no clutter', async ({
+  page,
+}) => {
+  await page.goto('/projects/saklolo161/');
+  await expect(page.locator('.project-eyebrow')).toHaveText('Emergency response platform · 2026');
+  await expect(
+    page.getByText('Lead Full-Stack Developer and Project Manager for the backend'),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Technologies' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'React Native (Expo)' })).toBeVisible();
+  const apk = page.getByRole('link', { name: 'Download the Android app (APK)' });
+  await expect(apk).toHaveAttribute('href', '/media/projects/saklolo161/saklolo161.apk');
+  await expect(apk).toHaveAttribute('download', 'saklolo161.apk');
+  const served = await page.request.head('/media/projects/saklolo161/saklolo161.apk');
+  expect(served.status()).toBe(200);
+  for (const heading of ['Sources', 'Repositories', 'Contributions', 'Intended outcomes']) {
+    await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);
+  }
+
+  await page.goto('/projects/bistrobuddies-promo/');
+  const site = page.getByRole('link', { name: 'Visit the website' });
+  await expect(site).toHaveAttribute('href', 'https://bistrobuddies-promo.vercel.app/');
+  await expect(site).toHaveAttribute('target', '_blank');
+  await expect(site).toHaveAttribute('rel', /noopener/);
+  await expect(page.getByRole('link', { name: /APK/ })).toHaveCount(0);
+
+  await page.goto('/projects/erp-quotation-migrator/');
+  await expect(page.getByRole('link', { name: 'Visit the website' })).toHaveAttribute(
+    'href',
+    'https://quotation-web-jdchp.vercel.app/',
+  );
+});
+
+// Refinement F, Task 5 — the case-study page.
+test('F5: the case-study page has per-page head, hero actions, features and a pager', async ({
+  page,
+}) => {
+  const response = await page.goto('/projects/bistrobuddies-app/');
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveTitle(
+    'Simplifying Coffee Ordering and Business Operations · Denver Axel Marbida',
+  );
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    'content',
+    /mobile coffee ordering app/,
+  );
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to projects' })).toHaveAttribute(
+    'href',
+    '/#projects',
+  );
+  // Features: four rows, each with its own screenshot and sentence.
+  const features = page.locator('.project-features li');
+  await expect(features).toHaveCount(4);
+  await expect(features.first().getByRole('heading', { level: 3 })).toHaveText('Splash screen');
+  await expect(features.first().locator('img')).toHaveAttribute(
+    'src',
+    '/media/projects/bistrobuddies-app/1.png',
+  );
+  // Pager: previous/next wrap around the four projects in display order.
+  const pager = page.getByRole('navigation', { name: 'More projects' });
+  await expect(pager.getByRole('link', { name: /Previous project: Saklolo161/ })).toHaveAttribute(
+    'href',
+    '/projects/saklolo161/',
+  );
+  await expect(
+    pager.getByRole('link', { name: /Next project: BistroBuddies Promo Website/ }),
+  ).toHaveAttribute('href', '/projects/bistrobuddies-promo/');
+  await page.goto('/projects/erp-quotation-migrator/');
+  await expect(pager.getByRole('link', { name: /Next project: Saklolo161/ })).toHaveAttribute(
+    'href',
+    '/projects/saklolo161/',
+  );
+});
+
+test('F5: a phone shows one column with no horizontal scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  for (const slug of ['saklolo161', 'erp-quotation-migrator']) {
+    await page.goto(`/projects/${slug}/`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
+    const first = await page.locator('.project-features li').first().boundingBox();
+    const image = await page.locator('.project-features li img').first().boundingBox();
+    expect(image!.width).toBeLessThanOrEqual(375 - 2 * 16);
+    expect(first!.x).toBeGreaterThanOrEqual(0);
+  }
+});
+
+// Refinement F, Task 5b — in-app navigation: no reload, no section focus ring.
+test.describe('F5b: client-side navigation', () => {
+  async function mark(page: import('@playwright/test').Page) {
+    await page.evaluate(() => {
+      (window as unknown as { __noReload: number }).__noReload = 1;
+    });
+  }
+  const survived = (page: import('@playwright/test').Page) =>
+    page.evaluate(() => (window as unknown as { __noReload?: number }).__noReload);
+
+  test('back and get-in-touch land on the section without reload or ring', async ({ page }) => {
+    for (const [name, hash, id] of [
+      ['Back to projects', '#projects', 'projects'],
+      ['Get in touch', '#contact', 'contact'],
+    ] as const) {
+      await page.goto('/projects/bistrobuddies-app/');
+      await mark(page);
+      await page.getByRole('link', { name, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/${hash}$`));
+      expect(await survived(page)).toBe(1);
+      await expect(page.locator(`#${id}`)).toBeInViewport();
+      await expect(page.locator(`#${id}`)).toHaveCSS('outline-style', 'none');
+    }
+  });
+
+  test('previous/next and View Details swap pages in place with the right head', async ({
+    page,
+  }) => {
+    await page.goto('/projects/bistrobuddies-app/');
+    await mark(page);
+    await page.evaluate(() => window.scrollTo(0, 1500));
+    await page.getByRole('link', { name: /Next project/ }).click();
+    await expect(page).toHaveURL(/\/projects\/bistrobuddies-promo\/$/);
+    await expect(page).toHaveTitle(/Making a Mobile Coffee App Easier to Discover/);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await survived(page)).toBe(1);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/projects\/bistrobuddies-app\/$/);
+    await page.goto('/');
+    await mark(page);
+    await page.getByRole('link', { name: /View details: .*Coffee Ordering/ }).click();
+    await expect(page).toHaveURL(/\/projects\/bistrobuddies-app\/$/);
+    await expect(page).toHaveTitle(/Simplifying Coffee Ordering/);
+    expect(await survived(page)).toBe(1);
+  });
+
+  test('the home page works after a client-side return', async ({ page }) => {
+    await page.goto('/projects/saklolo161/');
+    await page.getByRole('link', { name: 'Back to projects' }).click();
+    await expect(page).toHaveTitle('Denver Axel Marbida');
+    await expect(page.getByRole('heading', { name: 'Projects I built' })).toBeVisible();
+    await expect(page.locator('.project-card')).toHaveCount(4);
+    await expect(page.getByRole('switch', { name: 'Animation toggle' })).toBeVisible();
+  });
+});
+
+// Refinement F, Task 5c — page motion, buttons and technology logos.
+test.describe('F5c: case-study motion, buttons and logos', () => {
+  test('the header enters on load and replays identically via next and previous', async ({
+    page,
+  }) => {
+    const headerAnimations = () =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter(
+              (a) =>
+                (a as CSSAnimation).animationName === 'section-reveal-rise' &&
+                (a.effect as KeyframeEffect).target?.classList.contains('page-enter'),
+            ).length,
+      );
+    await page.goto('/projects/bistrobuddies-app/');
+    // 8 items: back, eyebrow, h1, name, lede, meta, actions, carousel.
+    expect(await headerAnimations()).toBeGreaterThanOrEqual(6);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('opacity', '1', {
+      timeout: 5000,
+    });
+    const first = await page.getByRole('heading', { level: 1 }).elementHandle();
+    await page.getByRole('link', { name: /Next project/ }).click();
+    await expect(page).toHaveURL(/bistrobuddies-promo/);
+    expect(await headerAnimations()).toBeGreaterThanOrEqual(6);
+    // A fresh page, not the old one patched: the h1 element was replaced.
+    expect(await first.evaluate((node) => node.isConnected)).toBe(false);
+    await page.getByRole('link', { name: /Previous project/ }).click();
+    await expect(page).toHaveURL(/bistrobuddies-app/);
+    expect(await headerAnimations()).toBeGreaterThanOrEqual(6);
+  });
+
+  test('sections reveal as you scroll, once, and the toggle Off shows everything', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/projects/erp-quotation-migrator/');
+    const feature = page.locator('.project-feature').nth(2);
+    await expect(feature).toHaveAttribute('data-reveal', 'pending');
+    for (let i = 0; i < 40; i += 1) {
+      await page.mouse.wheel(0, 120);
+      await page.waitForTimeout(40);
+    }
+    await expect(page.locator('.project-feature[data-reveal="played"]').first()).toBeAttached();
+    await expect(page.locator('.project-feature').first()).toHaveAttribute(
+      'data-reveal',
+      /played|skipped/,
+    );
+    // Scrolling back up never replays a settled wave.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    expect(
+      await page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter(
+              (a) =>
+                (a as CSSAnimation).animationName === 'section-reveal-rise' &&
+                a.playState === 'running',
+            ).length,
+      ),
+    ).toBe(0);
+    await page.getByRole('switch', { name: 'Animation toggle' }).click();
+    await expect(page.locator('.page-enter').first()).toHaveCSS('animation-name', 'none');
+  });
+
+  test('back, previous, next and get in touch are buttons', async ({ page }) => {
+    await page.goto('/projects/saklolo161/');
+    for (const link of [
+      page.getByRole('link', { name: 'Back to projects' }),
+      page.getByRole('link', { name: /Previous project/ }),
+      page.getByRole('link', { name: /Next project/ }),
+      page.getByRole('link', { name: 'Get in touch' }),
+    ]) {
+      await link.scrollIntoViewIfNeeded();
+      await expect(link).toHaveClass(/\bbutton\b/);
+      await expect(link).toHaveCSS('text-decoration-line', 'none');
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await expect(page.getByRole('link', { name: 'Get in touch' })).toHaveCSS(
+      'background-color',
+      'rgb(244, 244, 244)',
+    );
+  });
+
+  test('every technology shows its colored logo, or a monogram when it has none', async ({
+    page,
+  }) => {
+    const expected: Record<string, number> = {
+      saklolo161: 5, // Mapbox has no logo
+      'bistrobuddies-app': 6,
+      'bistrobuddies-promo': 4, // CSS Modules has no logo
+      'erp-quotation-migrator': 5, // pdfplumber, openpyxl have none
+    };
+    for (const [slug, logos] of Object.entries(expected)) {
+      await page.goto(`/projects/${slug}/`);
+      const tiles = page.locator('.project-tech li');
+      const total = await tiles.count();
+      await expect(tiles.locator('img')).toHaveCount(logos);
+      await expect(tiles.locator('.project-tech-mono')).toHaveCount(total - logos);
+      for (const img of await tiles.locator('img').all()) {
+        await img.scrollIntoViewIfNeeded();
+        await expect
+          .poll(() => img.evaluate((node: HTMLImageElement) => node.naturalWidth))
+          .toBeGreaterThan(0);
+      }
+    }
+    const response = await page.request.get('/media/stack/react.svg');
+    expect(response.headers()['content-type']).toContain('image/svg+xml');
+    const svg = await response.text();
+    expect(svg).toContain('#61dafb'); // the original React color, not white
+  });
+
+  test('a phone shows buttons and logo tiles inside the viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto('/projects/saklolo161/');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
+    const pager = await page.locator('.project-pager').boundingBox();
+    expect(pager!.width).toBeLessThanOrEqual(375);
+  });
+});
+
+// Refinement F, Task 5d — heading gap, SVG arrows, logo click, section journeys.
+test.describe('F5d: gap, arrows, logo and section journeys', () => {
+  test('the Technologies heading keeps clear of its tiles and arrows are SVGs', async ({
+    page,
+  }) => {
+    await page.goto('/projects/saklolo161/');
+    await page.locator('.project-tech').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1200);
+    const heading = await page.getByRole('heading', { name: 'Technologies' }).boundingBox();
+    const tile = await page.locator('.project-tech li').first().boundingBox();
+    expect(tile!.y - (heading!.y + heading!.height)).toBeGreaterThanOrEqual(12);
+    for (const name of ['Back to projects', /Previous project/, /Next project/]) {
+      const link = page.getByRole('link', { name });
+      await expect(link.locator('svg')).toHaveCount(1);
+      expect(await link.innerText()).not.toMatch(/[←→]/);
+    }
+  });
+
+  test('Denver.dev glides back to the hero without a reload', async ({ page }) => {
+    await page.goto('/#contact');
+    await page.evaluate(() => {
+      (window as unknown as { __noReload: number }).__noReload = 1;
+    });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
+    await page.getByRole('link', { name: 'Denver.dev home' }).click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    expect(
+      await page.evaluate(() => (window as unknown as { __noReload?: number }).__noReload),
+    ).toBe(1);
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('Back to projects and Get in touch glide in, playing the section reveal', async ({
+    page,
+  }) => {
+    for (const [name, id, wave] of [
+      ['Back to projects', 'projects', '#projects .projects-grid > [data-reveal]'],
+      ['Get in touch', 'contact', '#contact [data-reveal]'],
+    ] as const) {
+      await page.goto('/projects/bistrobuddies-app/');
+      await page.getByRole('link', { name, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`#${id}$`));
+      await expect(page.locator(wave).first()).toHaveAttribute('data-reveal', 'played', {
+        timeout: 8000,
+      });
+      await expect(page.locator(`#${id}`)).toBeInViewport();
+    }
   });
 });

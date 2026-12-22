@@ -42,6 +42,15 @@ async function expectNoWcagViolations(page: Page) {
           phase === 'skipped'
         ))
           return false;
+        // The case-study page entrance is the same kind of one-shot fade.
+        const entering = document
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation.playState !== 'finished' &&
+              (animation.effect as KeyframeEffect | null)?.target?.classList.contains('page-enter'),
+          );
+        if (entering) return false;
         // Axe must sample the hydrated carousels: every media root that
         // declared slides must have its controller attached by now. Routes
         // without media (404) resolve immediately.

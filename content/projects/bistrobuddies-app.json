@@ -6,22 +6,63 @@
   "headline": "Simplifying Coffee Ordering and Business Operations",
   "headlineKind": "intended-outcome",
   "summary": "A mobile coffee ordering app covering the customer journey from splash screen and Google sign-in through menu browsing and product details with size options, alongside the shop-side operations around it. The preview walks through the home, product detail, login, and splash screens.",
-  "problem": null,
-  "proposedSolution": null,
+  "problem": {
+    "text": "Ordering coffee and running the shop around it can involve separate, manual steps for customers and for the shop.",
+    "basis": "proposed",
+    "evidenceIds": []
+  },
+  "proposedSolution": {
+    "text": "A mobile coffee ordering app that covers the customer journey from splash screen and Google sign-in through menu browsing and product details with size options, alongside the shop-side operations around it.",
+    "basis": "proposed",
+    "evidenceIds": []
+  },
   "intendedOutcomes": [],
   "verifiedOutcomes": [],
   "contributions": [],
-  "technologies": [],
+  "technologies": [
+    {
+      "name": "Angular",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Ionic",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Capacitor",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Node.js + Express (TypeScript)",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Firebase",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Cloudinary",
+      "evidenceIds": ["owner-brief"]
+    }
+  ],
   "projectStatus": "unknown",
   "statusEvidenceIds": [],
   "repositories": [],
   "liveDemos": [],
-  "apkDownloads": [],
+  "apkDownloads": [
+    {
+      "label": "Download the Android app (APK)",
+      "url": "/media/projects/bistrobuddies-app/bistrobuddies.apk",
+      "evidenceIds": ["apk"],
+      "version": null,
+      "sha256": null
+    }
+  ],
   "screenshots": [
     {
       "assetPath": "projects/bistrobuddies-app/3.png",
       "alt": "Customer home with coffee cards",
-      "caption": null,
+      "caption": "Customer home with coffee cards.",
       "width": 1920,
       "height": 1080,
       "evidenceIds": ["owner-brief"]
@@ -29,7 +70,7 @@
     {
       "assetPath": "projects/bistrobuddies-app/4.png",
       "alt": "Product details with size options",
-      "caption": null,
+      "caption": "Product details with size options.",
       "width": 1920,
       "height": 1080,
       "evidenceIds": ["owner-brief"]
@@ -37,7 +78,7 @@
     {
       "assetPath": "projects/bistrobuddies-app/2.png",
       "alt": "Login screen with Google sign-in",
-      "caption": null,
+      "caption": "Login screen with Google sign-in.",
       "width": 1920,
       "height": 1080,
       "evidenceIds": ["owner-brief"]
@@ -45,13 +86,44 @@
     {
       "assetPath": "projects/bistrobuddies-app/1.png",
       "alt": "App splash screen",
-      "caption": null,
+      "caption": "App splash screen.",
       "width": 1920,
       "height": 1080,
       "evidenceIds": ["owner-brief"]
     }
   ],
   "architecture": null,
+  "category": "Mobile app",
+  "year": 2026,
+  "role": "Lead Full-Stack Developer and Project Manager",
+  "platforms": ["Mobile app"],
+  "cardOutcome": "Covers coffee ordering from sign-in to product details, alongside shop-side operations.",
+  "features": [
+    {
+      "title": "Splash screen",
+      "body": "The app opens on a branded splash screen.",
+      "screenshot": "projects/bistrobuddies-app/1.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Google sign-in",
+      "body": "Customers sign in with their Google account.",
+      "screenshot": "projects/bistrobuddies-app/2.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Browse the menu",
+      "body": "The customer home presents the menu as coffee cards to browse.",
+      "screenshot": "projects/bistrobuddies-app/3.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Product details and sizes",
+      "body": "Each product has a detail view with size options.",
+      "screenshot": "projects/bistrobuddies-app/4.png",
+      "evidenceIds": ["owner-brief"]
+    }
+  ],
   "featured": true,
   "displayOrder": 1,
   "publication": {
@@ -65,7 +137,14 @@
       "reference": "approved-phase-1-project-brief",
       "label": "Owner project description",
       "checkedAt": null
+    },
+    {
+      "id": "apk",
+      "kind": "artifact",
+      "reference": "projects/bistrobuddies-app/bistrobuddies.apk",
+      "label": "Bistrobuddies.apk Android package",
+      "checkedAt": null
     }
   ],
-  "authorNotes": null
+  "authorNotes": "DRAFT — owner to verify the problem, proposedSolution, cardOutcome and features copy. Owner-provided facts (2026-12-15): year, role, live URLs, APKs; technologies scanned from the owner's project folders."
 }

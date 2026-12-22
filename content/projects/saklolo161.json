@@ -6,22 +6,63 @@
   "headline": "Improving Emergency Reporting and Response Coordination",
   "headlineKind": "intended-outcome",
   "summary": "An emergency reporting and response coordination platform used by both the public and dispatch teams. Citizens report incidents from a mobile home of emergency tiles while dispatchers work from a live alert map, a dispatch timeline tracker, and a secured login.",
-  "problem": null,
-  "proposedSolution": null,
+  "problem": {
+    "text": "Emergencies are reported by the public but handled by dispatch teams, so a report has to reach the right responders and stay visible while the response is coordinated.",
+    "basis": "proposed",
+    "evidenceIds": []
+  },
+  "proposedSolution": {
+    "text": "One platform with two sides: a mobile home of emergency tiles where citizens report incidents, and a dispatcher side with a live alert map, a dispatch timeline tracker and a secured login.",
+    "basis": "proposed",
+    "evidenceIds": []
+  },
   "intendedOutcomes": [],
   "verifiedOutcomes": [],
   "contributions": [],
-  "technologies": [],
+  "technologies": [
+    {
+      "name": "React Native (Expo)",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "React",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Node.js + Express",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Firebase",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Mapbox",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "name": "Tailwind CSS",
+      "evidenceIds": ["owner-brief"]
+    }
+  ],
   "projectStatus": "unknown",
   "statusEvidenceIds": [],
   "repositories": [],
   "liveDemos": [],
-  "apkDownloads": [],
+  "apkDownloads": [
+    {
+      "label": "Download the Android app (APK)",
+      "url": "/media/projects/saklolo161/saklolo161.apk",
+      "evidenceIds": ["apk"],
+      "version": null,
+      "sha256": null
+    }
+  ],
   "screenshots": [
     {
       "assetPath": "projects/saklolo161/3.png",
       "alt": "Mobile home with emergency tiles",
-      "caption": null,
+      "caption": "Mobile home with emergency tiles.",
       "width": 1920,
       "height": 1080,
       "evidenceIds": ["owner-brief"]
@@ -29,7 +70,7 @@
     {
       "assetPath": "projects/saklolo161/2.png",
       "alt": "Dispatcher map with live alerts",
-      "caption": null,
+      "caption": "Dispatcher map with live alerts.",
       "width": 512,
       "height": 265,
       "evidenceIds": ["owner-brief"]
@@ -37,7 +78,7 @@
     {
       "assetPath": "projects/saklolo161/4.png",
       "alt": "Dispatch tracker with timeline",
-      "caption": null,
+      "caption": "Dispatch tracker with timeline.",
       "width": 1920,
       "height": 1080,
       "evidenceIds": ["owner-brief"]
@@ -45,13 +86,44 @@
     {
       "assetPath": "projects/saklolo161/1.png",
       "alt": "Dispatcher login screen",
-      "caption": null,
+      "caption": "Dispatcher login screen.",
       "width": 1919,
       "height": 989,
       "evidenceIds": ["owner-brief"]
     }
   ],
   "architecture": null,
+  "category": "Emergency response platform",
+  "year": 2026,
+  "role": "Lead Full-Stack Developer and Project Manager for the backend, Website and Mobile App interface of the project",
+  "platforms": ["Mobile app", "Website"],
+  "cardOutcome": "Citizens report from emergency tiles; dispatchers coordinate from a live alert map.",
+  "features": [
+    {
+      "title": "Report from emergency tiles",
+      "body": "Citizens start from a mobile home screen built from emergency tiles, so reporting an incident begins with the type of emergency.",
+      "screenshot": "projects/saklolo161/3.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Live alert map",
+      "body": "Dispatchers see incoming alerts on a live map.",
+      "screenshot": "projects/saklolo161/2.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Dispatch timeline tracker",
+      "body": "A timeline tracker shows how each dispatch is progressing.",
+      "screenshot": "projects/saklolo161/4.png",
+      "evidenceIds": ["owner-brief"]
+    },
+    {
+      "title": "Secured dispatcher login",
+      "body": "The dispatcher side sits behind a secured login.",
+      "screenshot": "projects/saklolo161/1.png",
+      "evidenceIds": ["owner-brief"]
+    }
+  ],
   "featured": true,
   "displayOrder": 0,
   "publication": {
@@ -65,7 +137,14 @@
       "reference": "approved-phase-1-project-brief",
       "label": "Owner project description",
       "checkedAt": null
+    },
+    {
+      "id": "apk",
+      "kind": "artifact",
+      "reference": "projects/saklolo161/saklolo161.apk",
+      "label": "Saklolo161.apk Android package",
+      "checkedAt": null
     }
   ],
-  "authorNotes": null
+  "authorNotes": "DRAFT — owner to verify the problem, proposedSolution, cardOutcome and features copy. Owner-provided facts (2026-12-15): year, role, live URLs, APKs; technologies scanned from the owner's project folders."
 }
