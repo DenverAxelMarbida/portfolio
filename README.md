@@ -2,7 +2,7 @@
 
 The personal portfolio of Denver Axel Marbida, Agentic Full-Stack Software Developer. Project case studies are generated from validated JSON and prerendered to static HTML.
 
-![BistroBuddies promo website, one of the featured projects](content/media/projects/bistrobuddies-promo/1.png)
+![Denver.dev home page with the headline and the lanyard ID card](portfolio.png)
 
 ## Features
 
