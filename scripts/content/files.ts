@@ -112,6 +112,8 @@ export async function readImage(
     (dimensions && (size.width !== dimensions.width || size.height !== dimensions.height))
   )
     throw new Error(`Image dimensions do not match: ${path}`);
+  // Vercel's build image has no Chromium; the full decode still runs locally and in CI.
+  if (process.env.VERCEL) return bytes;
   const { chromium } = await import('@playwright/test');
   const browser = await chromium.launch({ headless: true });
   try {
