@@ -125,6 +125,10 @@ export function ContactForm() {
   if (status === 'success') {
     return (
       <div className="contact-panel" role="status" tabIndex={-1} ref={panel}>
+        <svg className="contact-check" viewBox="0 0 52 52" aria-hidden="true">
+          <circle cx="26" cy="26" r="24" pathLength="1" />
+          <path d="M15 27l8 8 15-17" pathLength="1" />
+        </svg>
         <h3>Message sent</h3>
         <p>Thanks for reaching out. Your message is on its way, and I will reply soon.</p>
         <button type="button" className="button button-secondary" onClick={() => setStatus('idle')}>
@@ -226,7 +230,7 @@ export function ContactForm() {
           onMouseDown={(event) => event.preventDefault()}
           aria-busy={submitting}
         >
-          <GmailGlyph />
+          {submitting ? <span className="contact-spinner" aria-hidden="true" /> : <GmailGlyph />}
           Send Message
         </button>
       </div>

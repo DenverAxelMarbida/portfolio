@@ -176,3 +176,63 @@ test('exactly one #contact exists and the nav Contact link lands on the form sec
     page.locator('#contact').getByRole('heading', { name: "Let's build something meaningful." }),
   ).toBeInViewport();
 });
+
+test('focused controls in the form glow softly instead of drawing the white outline', async ({
+  page,
+}) => {
+  await mockEndpoint(page, ok);
+  await page.goto('/');
+  const contact = page.locator('#contact');
+  for (const control of [
+    contact.getByLabel('Name'),
+    contact.getByLabel('Message'),
+    contact.getByRole('button', { name: 'Send Message' }),
+  ]) {
+    await contact.getByLabel('Email Address').focus();
+    await page.keyboard.press('Tab');
+    await control.focus();
+    await expect(control).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+    await expect(control).not.toHaveCSS('box-shadow', 'none');
+  }
+});
+
+test('a successful send draws a green check; a failed one draws none', async ({ page }) => {
+  let succeed = false;
+  await mockEndpoint(page, (route) =>
+    succeed
+      ? ok(route)
+      : route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+  );
+  await page.goto('/');
+  await fillForm(page);
+  const contact = page.locator('#contact');
+  const check = contact.locator('.contact-check');
+  await contact.getByRole('button', { name: 'Send Message' }).click();
+  await expect(contact.getByRole('alert')).toBeVisible();
+  await expect(check).toHaveCount(0);
+
+  succeed = true;
+  await contact.getByRole('button', { name: 'Send Message' }).click();
+  await expect(check).toBeVisible();
+  await expect(check).toHaveCSS('stroke', 'rgb(63, 185, 104)');
+  await expect(check.locator('path')).toHaveCSS('animation-name', 'contact-draw');
+  await expect
+    .poll(() => check.evaluate((el) => el.getAnimations({ subtree: true }).length))
+    .toBe(0);
+});
+
+for (const mode of ['toggle off', 'reduced motion'] as const) {
+  test(`with ${mode} the check appears complete without animating`, async ({ page }) => {
+    await mockEndpoint(page, ok);
+    if (mode === 'reduced motion') await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    if (mode === 'toggle off') await page.getByRole('switch', { name: 'Animation toggle' }).click();
+    await fillForm(page);
+    const contact = page.locator('#contact');
+    await contact.getByRole('button', { name: 'Send Message' }).click();
+    const path = contact.locator('.contact-check path');
+    await expect(path).toBeVisible();
+    await expect(path).toHaveCSS('animation-name', 'none');
+    await expect(path).toHaveCSS('stroke-dasharray', 'none');
+  });
+}

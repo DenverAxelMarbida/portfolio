@@ -10,6 +10,7 @@
   --color-border-subtle: #343840;
   --color-border-control: #717780;
   --color-focus-ring: #f4f4f4;
+  --color-success: #3fb968;
   --color-on-primary: #080808;
   --font-sans:
     'IBM Plex Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -2055,15 +2056,15 @@
   }
 
   .contact-panel {
+    align-content: center;
+    justify-items: center;
     gap: 12px;
+    min-height: 360px;
     padding: 24px;
+    text-align: center;
     border: 1px solid var(--color-border-control);
     border-radius: var(--radius-control);
     background-color: var(--color-surface);
-  }
-
-  .contact-panel:focus-visible {
-    outline-offset: 4px;
   }
 
   .contact-panel h3,
@@ -2072,7 +2073,6 @@
   }
 
   .contact-panel .button {
-    justify-self: start;
     margin-top: 8px;
   }
 
@@ -2129,6 +2129,125 @@
   .contact-actions .button[disabled] {
     opacity: 0.6;
     cursor: not-allowed;
+  }
+
+  /* Soft-glow focus for every control in the form. The transparent outline
+     still shows in forced-colors mode, where box-shadow is dropped. */
+  .contact-field input,
+  .contact-field textarea {
+    transition:
+      border-color 200ms ease-out,
+      box-shadow 200ms ease-out,
+      background-color 200ms ease-out;
+  }
+
+  .contact-field input:focus-visible,
+  .contact-field textarea:focus-visible {
+    outline: 2px solid transparent;
+    border-color: var(--color-muted);
+    background-color: var(--color-card);
+    box-shadow: 0 0 0 3px rgb(244 244 244 / 0.14);
+  }
+
+  .contact-field [aria-invalid='true']:focus-visible {
+    border-color: var(--color-foreground);
+  }
+
+  .contact-panel:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: 0 0 0 3px rgb(244 244 244 / 0.14);
+  }
+
+  .contact-glass .button:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow:
+      0 0 0 2px var(--color-background),
+      0 0 0 5px rgb(244 244 244 / 0.32);
+  }
+
+  .contact-spinner {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 2px solid currentcolor;
+    border-right-color: transparent;
+    border-radius: 50%;
+  }
+
+  .contact-check {
+    width: 72px;
+    height: 72px;
+    fill: none;
+    stroke: var(--color-success);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Motion only while the policy is active; paused and reduced show the
+     finished check and a still ring. */
+  html[data-motion-policy='active'] .contact-spinner {
+    animation: contact-spin 700ms linear infinite;
+  }
+
+  html[data-motion-policy='active'] .contact-check {
+    animation: contact-pop 300ms 650ms ease-out;
+  }
+
+  html[data-motion-policy='active'] .contact-check * {
+    stroke-dasharray: 1;
+    animation: contact-draw 500ms ease-out backwards;
+  }
+
+  html[data-motion-policy='active'] .contact-check path {
+    animation-duration: 300ms;
+    animation-delay: 450ms;
+  }
+
+  html[data-motion-policy='active'] .contact-panel > :not(.contact-check) {
+    animation: contact-rise 300ms 700ms ease-out backwards;
+  }
+
+  @keyframes contact-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  @keyframes contact-draw {
+    from {
+      stroke-dashoffset: 1;
+      opacity: 0;
+    }
+
+    1% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes contact-pop {
+    50% {
+      transform: scale(1.12);
+    }
+  }
+
+  @keyframes contact-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .contact-field input,
+    .contact-field textarea {
+      transition: none;
+    }
+  }
+
+  html[data-motion-policy='paused'] .contact-field input,
+  html[data-motion-policy='paused'] .contact-field textarea {
+    transition: none;
   }
 
   .contact-layout {
